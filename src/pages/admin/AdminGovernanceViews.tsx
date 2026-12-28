@@ -854,9 +854,22 @@ interface SupabaseStatusResponse {
   connected: boolean;
   mode: 'supabase' | 'local_json';
   schemaReady: boolean;
+  appStateTableReady?: boolean;
+  revokedTokensTableReady?: boolean;
   buckets: {
     propertyImages: boolean;
     reportAttachments: boolean;
+  };
+  authHardening?: {
+    sessionSecretConfigured: boolean;
+    envCeoConfigured: boolean;
+    rateLimitingEnabled: boolean;
+    tokenRevocationEnabled: boolean;
+  };
+  persistence?: {
+    mode: 'supabase' | 'local_json';
+    tableReady: boolean;
+    lastSyncedAt: string | null;
   };
   message: string;
 }
@@ -876,10 +889,15 @@ function SupabaseStatusCard() {
       setStatus(res);
       if (showToast) {
         const allReady =
-          res.connected && res.schemaReady && res.buckets.propertyImages && res.buckets.reportAttachments;
+          res.connected &&
+          res.schemaReady &&
+          Boolean(res.appStateTableReady) &&
+          Boolean(res.revokedTokensTableReady) &&
+          res.buckets.propertyImages &&
+          res.buckets.reportAttachments;
         notify(
           allReady
-            ? 'Supabase database and Storage buckets are ready.'
+            ? 'Supabase database, durable persistence, and Storage buckets are ready.'
             : 'Supabase check completed — see status details below.',
           allReady ? 'success' : 'info'
         );
@@ -934,6 +952,11 @@ function SupabaseStatusCard() {
     { name: 'VITE_SUPABASE_URL', ok: status?.env.hasUrl ?? false, note: 'Project URL' },
     { name: 'VITE_SUPABASE_ANON_KEY', ok: status?.env.hasAnonKey ?? false, note: 'Public anon key' },
     { name: 'SUPABASE_SERVICE_ROLE_KEY', ok: status?.env.hasServiceRoleKey ?? false, note: 'Server-only key' },
+    {
+      name: 'SESSION_SECRET',
+      ok: status?.authHardening?.sessionSecretConfigured ?? false,
+      note: 'Required on Vercel for session stability',
+    },
   ];
 
   const bucketRows = [
@@ -945,7 +968,12 @@ function SupabaseStatusCard() {
     status?.connected && (!status.buckets.propertyImages || !status.buckets.reportAttachments)
   );
   const fullyReady = Boolean(
-    status?.connected && status.schemaReady && status.buckets.propertyImages && status.buckets.reportAttachments
+    status?.connected &&
+      status.schemaReady &&
+      status.appStateTableReady &&
+      status.revokedTokensTableReady &&
+      status.buckets.propertyImages &&
+      status.buckets.reportAttachments
   );
 
   const badgeLabel = loading && !status
@@ -956,7 +984,9 @@ function SupabaseStatusCard() {
         ? 'Schema Needed'
         : missingBuckets
           ? 'Buckets Needed'
-          : 'Built-in Express Store';
+          : status?.connected && (!status.appStateTableReady || !status.revokedTokensTableReady)
+            ? 'Migration Needed'
+            : 'Built-in Express Store';
 
   return (
     <section className="rounded-2xl bg-white border border-[#E2E8F0] p-6 space-y-5">
@@ -967,7 +997,7 @@ function SupabaseStatusCard() {
             Supabase Database &amp; Storage
           </h2>
           <p className="text-xs text-[#64748B] mt-1">
-            Live server-side check of environment variables, schema tables, and Storage buckets. Secret values are never displayed.
+            Live server-side check of environment variables, schema tables, persistence status, and Storage buckets. Secret values are never displayed.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
@@ -1009,7 +1039,7 @@ function SupabaseStatusCard() {
             <div className="space-y-1">
               <p className="font-semibold">
                 Active storage mode:{' '}
-                {status.mode === 'supabase' ? 'Supabase (Live)' : 'Built-in Express Store (data/db.json)'}
+                {status.mode === 'supabase' ? 'Supabase Postgres (Durable)' : 'Built-in Express Store (data/db.json)'}
               </p>
               <p>{status.message}</p>
             </div>
@@ -1031,7 +1061,7 @@ function SupabaseStatusCard() {
       <div className="grid md:grid-cols-2 gap-4">
         <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAF9] p-4 space-y-2.5">
           <h3 className="text-xs font-bold uppercase tracking-wider text-[#475569]">
-            Server Environment Variables
+            Server Environment &amp; Security
           </h3>
           <div className="divide-y divide-[#E2E8F0]">
             {envRows.map((row) => (
@@ -1071,6 +1101,34 @@ function SupabaseStatusCard() {
               >
                 {status?.schemaReady ? <CheckCircle2 className="w-3.5 h-3.5" /> : <XCircle className="w-3.5 h-3.5" />}
                 {status?.schemaReady ? 'Ready' : status?.connected ? 'Missing' : 'Not checked'}
+              </span>
+            </div>
+            <div className="py-2 flex items-center justify-between gap-3 text-xs">
+              <div>
+                <p className="font-mono text-[11px] font-semibold text-[#0F172A]">app_state_records</p>
+                <p className="text-[11px] text-[#64748B]">Durable JSONB persistence (migration 001)</p>
+              </div>
+              <span
+                className={`inline-flex items-center gap-1 font-semibold shrink-0 ${
+                  status?.appStateTableReady ? 'text-emerald-700' : 'text-amber-700'
+                }`}
+              >
+                {status?.appStateTableReady ? <CheckCircle2 className="w-3.5 h-3.5" /> : <XCircle className="w-3.5 h-3.5" />}
+                {status?.appStateTableReady ? 'Ready' : status?.connected ? 'Pending SQL' : 'Not checked'}
+              </span>
+            </div>
+            <div className="py-2 flex items-center justify-between gap-3 text-xs">
+              <div>
+                <p className="font-mono text-[11px] font-semibold text-[#0F172A]">revoked_tokens</p>
+                <p className="text-[11px] text-[#64748B]">Cross-instance logout revocation (migration 001)</p>
+              </div>
+              <span
+                className={`inline-flex items-center gap-1 font-semibold shrink-0 ${
+                  status?.revokedTokensTableReady ? 'text-emerald-700' : 'text-amber-700'
+                }`}
+              >
+                {status?.revokedTokensTableReady ? <CheckCircle2 className="w-3.5 h-3.5" /> : <XCircle className="w-3.5 h-3.5" />}
+                {status?.revokedTokensTableReady ? 'Ready' : status?.connected ? 'Pending SQL' : 'Not checked'}
               </span>
             </div>
             {bucketRows.map((bucket) => (

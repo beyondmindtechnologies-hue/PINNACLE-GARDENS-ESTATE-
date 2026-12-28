@@ -5,23 +5,43 @@ import express, { type NextFunction, type Request, type Response } from 'express
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
-import { createServer as createViteServer } from 'vite';
 import { z } from 'zod';
 import {
+  buildRateKey,
+  checkAndIncrementRateLimit,
+  clearRateLimit,
+  getClientIp,
   getEnvCeoCredentials,
   hashPassword,
+  isSessionSecretConfigured,
+  isTokenRevoked,
+  revokeSessionToken,
   safeEqualString,
   signSessionToken,
   toSafeUser,
   verifyPassword,
   verifySessionToken,
+  type TokenPayload,
 } from './server/auth.ts';
-import { genId, genRef, getDb, logAudit, pushNotification, saveDb } from './server/db.ts';
+import {
+  ensureDbReady,
+  flushPendingDbWrites,
+  genId,
+  genRef,
+  getDb,
+  getPersistenceStatus,
+  logAudit,
+  pushNotification,
+  saveDb,
+} from './server/db.ts';
 import {
   checkSupabaseHealth,
+  deleteReportAttachmentFromSupabase,
+  downloadReportAttachmentFromSupabase,
   ensureSupabaseBuckets,
   getSupabaseAdmin,
   uploadPropertyImageToSupabase,
+  uploadReportAttachmentToSupabase,
 } from './server/supabase.ts';
 import type {
   ActivityRecord,
@@ -40,6 +60,7 @@ declare global {
   namespace Express {
     interface Request {
       authUser?: SafeUser;
+      authTokenPayload?: TokenPayload;
     }
   }
 }
@@ -65,8 +86,51 @@ app.use((_req, res, next) => {
   next();
 });
 
-const UPLOADS_DIR = path.resolve(process.cwd(), 'data', 'uploads');
-const PROP_IMAGES_DIR = path.resolve(process.cwd(), 'data', 'uploads', 'properties');
+// Ensure durable state is hydrated from Supabase (when configured) and flushed before
+// mutating serverless responses finish so Vercel never drops writes on freeze/cold start.
+app.use(async (req, res, next) => {
+  if (!req.path.startsWith('/api/')) {
+    next();
+    return;
+  }
+  const isMutation =
+    req.method === 'POST' ||
+    req.method === 'PUT' ||
+    req.method === 'PATCH' ||
+    req.method === 'DELETE';
+  try {
+    await ensureDbReady({ forceRefresh: isMutation });
+  } catch (err) {
+    console.error('Database hydration failed:', err instanceof Error ? err.message : err);
+  }
+  if (isMutation) {
+    const origJson = res.json.bind(res);
+    let sending = false;
+    res.json = ((body: unknown) => {
+      if (sending) return res;
+      sending = true;
+      if (res.statusCode >= 400) {
+        return origJson(body);
+      }
+      void flushPendingDbWrites().then((flushed) => {
+        if (!flushed.ok) {
+          res.status(503);
+          origJson({ error: 'Unable to persist changes to database. Please retry.' });
+          return;
+        }
+        origJson(body);
+      });
+      return res;
+    }) as typeof res.json;
+  }
+  next();
+});
+
+const IS_VERCEL = Boolean(process.env.VERCEL);
+const UPLOADS_DIR = IS_VERCEL
+  ? path.join('/tmp', 'pinnacle-uploads')
+  : path.resolve(process.cwd(), 'data', 'uploads');
+const PROP_IMAGES_DIR = path.join(UPLOADS_DIR, 'properties');
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 const ALLOWED_UPLOAD_TYPES: Record<string, string[]> = {
   '.pdf': ['application/pdf'],
@@ -182,11 +246,11 @@ function generateNextStaffCode(db: ReturnType<typeof getDb>): string {
   }
 }
 
-function saveReportAttachment(payload: {
+async function saveReportAttachment(payload: {
   originalName: string;
   mimeType: string;
   base64Data: string;
-}): { ok: true; meta: ReportAttachmentMeta } | { ok: false; error: string } {
+}): Promise<{ ok: true; meta: ReportAttachmentMeta } | { ok: false; error: string }> {
   const cleanOriginal = path.basename(payload.originalName).replace(/[\r\n"]/g, '_').slice(0, 140);
   const ext = path.extname(cleanOriginal).toLowerCase();
   const allowedMimes = ALLOWED_UPLOAD_TYPES[ext];
@@ -203,8 +267,27 @@ function saveReportAttachment(payload: {
   if (!validateFileSignature(ext, buffer)) {
     return { ok: false, error: 'File contents do not match the declared file type.' };
   }
-  ensureUploadsDir();
   const storedFilename = `${crypto.randomBytes(12).toString('hex')}${ext}`;
+
+  // Prefer private Supabase Storage bucket when configured
+  if (getSupabaseAdmin()) {
+    const uploaded = await uploadReportAttachmentToSupabase(storedFilename, buffer, payload.mimeType);
+    if (!uploaded.ok) {
+      return { ok: false, error: `Secure attachment upload failed: ${uploaded.error}` };
+    }
+    return {
+      ok: true,
+      meta: {
+        originalName: cleanOriginal,
+        mimeType: payload.mimeType,
+        sizeBytes: buffer.length,
+        storedFilename,
+        storage: 'supabase',
+      },
+    };
+  }
+
+  ensureUploadsDir();
   const targetPath = path.resolve(UPLOADS_DIR, storedFilename);
   if (!targetPath.startsWith(UPLOADS_DIR + path.sep)) {
     return { ok: false, error: 'Invalid upload destination.' };
@@ -217,13 +300,17 @@ function saveReportAttachment(payload: {
       mimeType: payload.mimeType,
       sizeBytes: buffer.length,
       storedFilename,
+      storage: 'local',
     },
   };
 }
 
-function deleteStoredAttachmentFile(meta?: ReportAttachmentMeta | null) {
+async function deleteStoredAttachmentFile(meta?: ReportAttachmentMeta | null) {
   if (!meta?.storedFilename) return;
   const safeName = path.basename(meta.storedFilename);
+  if (meta.storage === 'supabase' && getSupabaseAdmin()) {
+    await deleteReportAttachmentFromSupabase(safeName);
+  }
   const fullPath = path.resolve(UPLOADS_DIR, safeName);
   if (fullPath.startsWith(UPLOADS_DIR + path.sep) && fs.existsSync(fullPath)) {
     try {
@@ -255,47 +342,62 @@ function hasDbCeo(): boolean {
   return db.profiles.some((p) => p.role === 'ceo');
 }
 
-function getBearerUser(req: Request): SafeUser | null {
+async function getBearerAuth(
+  req: Request
+): Promise<{ user: SafeUser; payload: TokenPayload } | null> {
   const header = req.headers.authorization;
   if (!header || !header.startsWith('Bearer ')) return null;
   const token = header.slice(7).trim();
   const payload = verifySessionToken(token);
   if (!payload) return null;
 
+  if (await isTokenRevoked(payload.jti)) return null;
+
   if (payload.envOverride) {
     const envCeo = getEnvCeoCredentials();
     if (!envCeo) return null;
-    return envCeoVirtualUser(envCeo.email);
+    return { user: envCeoVirtualUser(envCeo.email), payload };
   }
 
   const db = getDb();
   const profile = db.profiles.find((p) => p.id === payload.sub);
   if (!profile || profile.status !== 'active') return null;
-  return toSafeUser(profile);
+  if ((payload.ver ?? 1) !== (profile.tokenVersion ?? 1)) return null;
+  return { user: toSafeUser(profile), payload };
 }
 
-function requireAuth(req: Request, res: Response, next: NextFunction) {
-  const user = getBearerUser(req);
-  if (!user) {
+async function requireAuth(req: Request, res: Response, next: NextFunction) {
+  try {
+    const resolved = await getBearerAuth(req);
+    if (!resolved) {
+      res.status(401).json({ error: 'Authentication required. Please log in.' });
+      return;
+    }
+    req.authUser = resolved.user;
+    req.authTokenPayload = resolved.payload;
+    next();
+  } catch {
     res.status(401).json({ error: 'Authentication required. Please log in.' });
-    return;
   }
-  req.authUser = user;
-  next();
 }
 
-function requireCeo(req: Request, res: Response, next: NextFunction) {
-  const user = getBearerUser(req);
-  if (!user) {
+async function requireCeo(req: Request, res: Response, next: NextFunction) {
+  try {
+    const resolved = await getBearerAuth(req);
+    if (!resolved) {
+      res.status(401).json({ error: 'Authentication required. Please log in.' });
+      return;
+    }
+    if (resolved.user.role !== 'ceo') {
+      res.status(403).json({ error: 'Administrator (CEO) authorization required.' });
+      return;
+    }
+    req.authUser = resolved.user;
+    req.authTokenPayload = resolved.payload;
+    next();
+  } catch {
     res.status(401).json({ error: 'Authentication required. Please log in.' });
-    return;
   }
-  if (user.role !== 'ceo') {
-    res.status(403).json({ error: 'Administrator (CEO) authorization required.' });
-    return;
-  }
-  req.authUser = user;
-  next();
 }
 
 function recordSheetsPendingIfEnabled(entityType: keyof ReturnType<typeof getDb>['sheetsConfig']['syncEntities'], recordId: string) {
@@ -986,11 +1088,14 @@ app.post('/api/public/consultations', (req, res) => {
 // AUTHENTICATION ENDPOINTS
 // ======================================================
 
+const AUTH_WINDOW_MS = 15 * 60 * 1000;
+
 app.get('/api/auth/bootstrap-status', (_req, res) => {
   const envConfigured = Boolean(getEnvCeoCredentials());
   const claimed = hasDbCeo();
   res.json({
     envPasscodeConfigured: envConfigured,
+    sessionSecretConfigured: isSessionSecretConfigured(),
     needsInitialCeoSetup: !envConfigured && !claimed,
   });
 });
@@ -1002,7 +1107,17 @@ const bootstrapSchema = z.object({
   password: z.string().min(8, 'Password must be at least 8 characters.').max(128),
 });
 
-app.post('/api/auth/bootstrap-ceo', (req, res) => {
+app.post('/api/auth/bootstrap-ceo', async (req, res) => {
+  const ipLimit = await checkAndIncrementRateLimit(
+    buildRateKey('bootstrap_ip', getClientIp(req)),
+    5,
+    AUTH_WINDOW_MS
+  );
+  if (!ipLimit.allowed) {
+    res.setHeader('Retry-After', String(ipLimit.retryAfterSec));
+    res.status(429).json({ error: 'Too many setup attempts. Please wait and try again.' });
+    return;
+  }
   if (getEnvCeoCredentials() || hasDbCeo()) {
     res.status(409).json({ error: 'CEO account is already configured. Please log in normally.' });
     return;
@@ -1030,6 +1145,7 @@ app.post('/api/auth/bootstrap-ceo', (req, res) => {
     mustChangePassword: false,
     passwordHash: hash,
     passwordSalt: salt,
+    tokenVersion: 1,
     createdBy: 'first-run-setup',
     createdAt: now,
     updatedAt: now,
@@ -1047,7 +1163,7 @@ app.post('/api/auth/bootstrap-ceo', (req, res) => {
   });
   saveDb();
 
-  const token = signSessionToken({ sub: ceo.id, role: ceo.role, email: ceo.email });
+  const token = signSessionToken({ sub: ceo.id, role: ceo.role, email: ceo.email, ver: ceo.tokenVersion });
   res.status(201).json({ token, user: toSafeUser(ceo) });
 });
 
@@ -1056,7 +1172,15 @@ const loginSchema = z.object({
   password: z.string().min(1, 'Password is required.').max(128),
 });
 
-app.post('/api/auth/login', (req, res) => {
+app.post('/api/auth/login', async (req, res) => {
+  const ip = getClientIp(req);
+  const ipLimit = await checkAndIncrementRateLimit(buildRateKey('login_ip', ip), 15, AUTH_WINDOW_MS);
+  if (!ipLimit.allowed) {
+    res.setHeader('Retry-After', String(ipLimit.retryAfterSec));
+    res.status(429).json({ error: 'Too many login attempts. Please wait a few minutes and try again.' });
+    return;
+  }
+
   const parsed = loginSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid credentials.' });
@@ -1065,11 +1189,20 @@ app.post('/api/auth/login', (req, res) => {
   const email = parsed.data.email.toLowerCase();
   const password = parsed.data.password;
 
+  const idKey = buildRateKey('login_email', email);
+  const idLimit = await checkAndIncrementRateLimit(idKey, 8, AUTH_WINDOW_MS);
+  if (!idLimit.allowed) {
+    res.setHeader('Retry-After', String(idLimit.retryAfterSec));
+    res.status(429).json({ error: 'Account temporarily rate-limited due to repeated attempts. Try again later.' });
+    return;
+  }
+
   // Check env override first (configured secret always overrides fallback)
   const envCeo = getEnvCeoCredentials();
   if (envCeo && email === envCeo.email && safeEqualString(password, envCeo.passcode)) {
+    await clearRateLimit(idKey);
     const user = envCeoVirtualUser(envCeo.email);
-    const token = signSessionToken({ sub: user.id, role: 'ceo', email: user.email, envOverride: true });
+    const token = signSessionToken({ sub: user.id, role: 'ceo', email: user.email, envOverride: true, ver: 1 });
     logAudit({
       actorId: user.id,
       actorName: user.fullName,
@@ -1104,6 +1237,7 @@ app.post('/api/auth/login', (req, res) => {
     return;
   }
 
+  await clearRateLimit(idKey);
   profile.lastLoginAt = new Date().toISOString();
   logAudit({
     actorId: profile.id,
@@ -1116,7 +1250,12 @@ app.post('/api/auth/login', (req, res) => {
   });
   saveDb();
 
-  const token = signSessionToken({ sub: profile.id, role: profile.role, email: profile.email });
+  const token = signSessionToken({
+    sub: profile.id,
+    role: profile.role,
+    email: profile.email,
+    ver: profile.tokenVersion ?? 1,
+  });
   res.json({ token, user: toSafeUser(profile) });
 });
 
@@ -1125,7 +1264,15 @@ const staffLoginSchema = z.object({
   password: z.string().min(1, 'Password is required.').max(128),
 });
 
-app.post('/api/auth/staff-login', (req, res) => {
+app.post('/api/auth/staff-login', async (req, res) => {
+  const ip = getClientIp(req);
+  const ipLimit = await checkAndIncrementRateLimit(buildRateKey('staff_ip', ip), 15, AUTH_WINDOW_MS);
+  if (!ipLimit.allowed) {
+    res.setHeader('Retry-After', String(ipLimit.retryAfterSec));
+    res.status(429).json({ error: 'Too many login attempts. Please wait a few minutes and try again.' });
+    return;
+  }
+
   const parsed = staffLoginSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid credentials.' });
@@ -1133,6 +1280,14 @@ app.post('/api/auth/staff-login', (req, res) => {
   }
   const normalizedCode = parsed.data.staffCode.trim().toUpperCase();
   const password = parsed.data.password;
+
+  const codeKey = buildRateKey('staff_code', normalizedCode);
+  const codeLimit = await checkAndIncrementRateLimit(codeKey, 8, AUTH_WINDOW_MS);
+  if (!codeLimit.allowed) {
+    res.setHeader('Retry-After', String(codeLimit.retryAfterSec));
+    res.status(429).json({ error: 'Account temporarily rate-limited due to repeated attempts. Try again later.' });
+    return;
+  }
 
   const db = getDb();
   const profile = db.profiles.find(
@@ -1156,6 +1311,7 @@ app.post('/api/auth/staff-login', (req, res) => {
     return;
   }
 
+  await clearRateLimit(codeKey);
   profile.lastLoginAt = new Date().toISOString();
   logAudit({
     actorId: profile.id,
@@ -1168,11 +1324,45 @@ app.post('/api/auth/staff-login', (req, res) => {
   });
   saveDb();
 
-  const token = signSessionToken({ sub: profile.id, role: profile.role, email: profile.email });
+  const token = signSessionToken({
+    sub: profile.id,
+    role: profile.role,
+    email: profile.email,
+    ver: profile.tokenVersion ?? 1,
+  });
   res.json({ token, user: toSafeUser(profile) });
 });
 
-app.post('/api/auth/forgot-password-request', (req, res) => {
+app.post('/api/auth/logout', requireAuth, async (req, res) => {
+  const payload = req.authTokenPayload;
+  const user = req.authUser!;
+  if (payload?.jti) {
+    await revokeSessionToken(payload.jti, user.id, payload.exp, 'logout');
+  }
+  logAudit({
+    actorId: user.id,
+    actorName: user.fullName,
+    actorRole: user.role,
+    action: 'User Logout',
+    targetType: 'session',
+    targetId: user.id,
+    details: `${user.role.toUpperCase()} session revoked server-side.`,
+  });
+  saveDb();
+  res.json({ ok: true });
+});
+
+app.post('/api/auth/forgot-password-request', async (req, res) => {
+  const ipLimit = await checkAndIncrementRateLimit(
+    buildRateKey('forgot_ip', getClientIp(req)),
+    5,
+    AUTH_WINDOW_MS
+  );
+  if (!ipLimit.allowed) {
+    res.setHeader('Retry-After', String(ipLimit.retryAfterSec));
+    res.status(429).json({ error: 'Too many reset requests. Please try again later.' });
+    return;
+  }
   const schema = z.object({
     email: z.string().trim().max(160).optional(),
     identifier: z.string().trim().max(160).optional(),
@@ -1225,7 +1415,7 @@ app.get('/api/auth/me', requireAuth, (req, res) => {
   res.json({ user: req.authUser });
 });
 
-app.post('/api/auth/change-password', requireAuth, (req, res) => {
+app.post('/api/auth/change-password', requireAuth, async (req, res) => {
   const schema = z.object({
     currentPassword: z.string().min(1),
     newPassword: z.string().min(8, 'New password must be at least 8 characters.').max(128),
@@ -1250,7 +1440,20 @@ app.post('/api/auth/change-password', requireAuth, (req, res) => {
   profile.passwordHash = hash;
   profile.passwordSalt = salt;
   profile.mustChangePassword = false;
+  profile.tokenVersion = (profile.tokenVersion ?? 1) + 1;
   profile.updatedAt = new Date().toISOString();
+
+  // Revoke the previous token immediately while returning a fresh token for this tab
+  if (req.authTokenPayload?.jti) {
+    await revokeSessionToken(req.authTokenPayload.jti, profile.id, req.authTokenPayload.exp, 'password_change');
+  }
+  const nextToken = signSessionToken({
+    sub: profile.id,
+    role: profile.role,
+    email: profile.email,
+    ver: profile.tokenVersion,
+  });
+
   logAudit({
     actorId: user.id,
     actorName: user.fullName,
@@ -1258,10 +1461,10 @@ app.post('/api/auth/change-password', requireAuth, (req, res) => {
     action: 'Password Changed',
     targetType: 'profile',
     targetId: user.id,
-    details: 'User updated account password.',
+    details: 'User updated account password; all prior session tokens invalidated.',
   });
   saveDb();
-  res.json({ ok: true, user: toSafeUser(profile) });
+  res.json({ ok: true, token: nextToken, user: toSafeUser(profile) });
 });
 
 // ======================================================
@@ -1897,7 +2100,7 @@ const reportPayloadSchema = z.object({
   removeAttachment: z.boolean().optional().default(false),
 });
 
-app.post('/api/reports', requireAuth, (req, res) => {
+app.post('/api/reports', requireAuth, async (req, res) => {
   const parsed = reportPayloadSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.issues[0]?.message || 'Please review required report fields.' });
@@ -1918,7 +2121,7 @@ app.post('/api/reports', requireAuth, (req, res) => {
 
   let savedAttachment: ReportAttachmentMeta | null = null;
   if (d.attachment) {
-    const uploadRes = saveReportAttachment(d.attachment);
+    const uploadRes = await saveReportAttachment(d.attachment);
     if (!uploadRes.ok) {
       res.status(400).json({ error: uploadRes.error });
       return;
@@ -2015,7 +2218,7 @@ app.post('/api/reports', requireAuth, (req, res) => {
   res.status(201).json({ report });
 });
 
-app.patch('/api/reports/:id', requireAuth, (req, res) => {
+app.patch('/api/reports/:id', requireAuth, async (req, res) => {
   const db = getDb();
   const user = req.authUser!;
   const report = db.followUpReports.find((r) => r.id === req.params.id);
@@ -2042,15 +2245,15 @@ app.patch('/api/reports/:id', requireAuth, (req, res) => {
 
   const d = parsed.data;
   if (d.attachment) {
-    const uploadRes = saveReportAttachment(d.attachment);
+    const uploadRes = await saveReportAttachment(d.attachment);
     if (!uploadRes.ok) {
       res.status(400).json({ error: uploadRes.error });
       return;
     }
-    if (report.attachment) deleteStoredAttachmentFile(report.attachment);
+    if (report.attachment) await deleteStoredAttachmentFile(report.attachment);
     report.attachment = uploadRes.meta;
   } else if (d.removeAttachment && report.attachment) {
-    deleteStoredAttachmentFile(report.attachment);
+    await deleteStoredAttachmentFile(report.attachment);
     report.attachment = null;
   }
 
@@ -2174,7 +2377,7 @@ app.delete('/api/reports/:id', requireAuth, (req, res) => {
   res.json({ ok: true, report });
 });
 
-app.get('/api/reports/:id/attachment', requireAuth, (req, res) => {
+app.get('/api/reports/:id/attachment', requireAuth, async (req, res) => {
   const db = getDb();
   const user = req.authUser!;
   const report = db.followUpReports.find((r) => r.id === req.params.id);
@@ -2187,12 +2390,26 @@ app.get('/api/reports/:id/attachment', requireAuth, (req, res) => {
     return;
   }
   const safeStored = path.basename(report.attachment.storedFilename);
+  const downloadName = path.basename(report.attachment.originalName).replace(/[\r\n"]/g, '_');
+
+  if (report.attachment.storage === 'supabase' && getSupabaseAdmin()) {
+    const buf = await downloadReportAttachmentFromSupabase(safeStored);
+    if (!buf) {
+      res.status(404).json({ error: 'Attachment file is missing from Supabase Storage.' });
+      return;
+    }
+    res.setHeader('Content-Type', report.attachment.mimeType);
+    res.setHeader('Content-Disposition', `attachment; filename="${downloadName}"`);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.send(buf);
+    return;
+  }
+
   const fullPath = path.resolve(UPLOADS_DIR, safeStored);
   if (!fullPath.startsWith(UPLOADS_DIR + path.sep) || !fs.existsSync(fullPath)) {
     res.status(404).json({ error: 'Attachment file is missing from storage.' });
     return;
   }
-  const downloadName = path.basename(report.attachment.originalName).replace(/[\r\n"]/g, '_');
   res.setHeader('Content-Type', report.attachment.mimeType);
   res.setHeader('Content-Disposition', `attachment; filename="${downloadName}"`);
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -2621,11 +2838,18 @@ app.patch('/api/admin/staff/:id', requireCeo, (req, res) => {
   if (parsed.data.department) profile.department = parsed.data.department;
   if (parsed.data.jobPosition !== undefined) profile.jobPosition = parsed.data.jobPosition;
   if (parsed.data.dateJoined !== undefined) profile.dateJoined = parsed.data.dateJoined;
-  if (parsed.data.role) profile.role = parsed.data.role;
+  let revokeExistingSessions = false;
+  if (parsed.data.role && parsed.data.role !== profile.role) {
+    profile.role = parsed.data.role;
+    revokeExistingSessions = true;
+  }
   if (parsed.data.employmentStatus) {
     profile.employmentStatus = parsed.data.employmentStatus;
-    profile.status = employmentStatusToAccountStatus[parsed.data.employmentStatus] || profile.status;
+    const nextStatus = employmentStatusToAccountStatus[parsed.data.employmentStatus] || profile.status;
+    if (nextStatus !== profile.status) revokeExistingSessions = true;
+    profile.status = nextStatus;
   } else if (parsed.data.status) {
+    if (parsed.data.status !== profile.status) revokeExistingSessions = true;
     profile.status = parsed.data.status;
     profile.employmentStatus = accountStatusToEmploymentStatus[parsed.data.status] || 'Active';
   }
@@ -2634,6 +2858,10 @@ app.patch('/api/admin/staff/:id', requireCeo, (req, res) => {
     profile.passwordHash = hash;
     profile.passwordSalt = salt;
     profile.mustChangePassword = true;
+    revokeExistingSessions = true;
+  }
+  if (revokeExistingSessions) {
+    profile.tokenVersion = (profile.tokenVersion ?? 1) + 1;
   }
   profile.updatedAt = new Date().toISOString();
   const actionLabel =
@@ -2987,7 +3215,10 @@ app.post('/api/admin/sheets/logs/:id/retry', requireCeo, (req, res) => {
 app.get('/api/admin/supabase/status', requireCeo, async (_req, res) => {
   try {
     const status = await checkSupabaseHealth();
-    res.json(status);
+    res.json({
+      ...status,
+      persistence: getPersistenceStatus(),
+    });
   } catch (err) {
     res.status(500).json({
       error: err instanceof Error ? err.message : 'Unable to check Supabase status.',
@@ -3056,12 +3287,13 @@ app.get('/api/admin/export/:entity', requireCeo, (req, res) => {
 // ======================================================
 
 async function startServer() {
-  // Ensure DB is initialized lazily on first access; no noisy startup logs
-  getDb();
+  // Hydrate durable state from Supabase (when migrated) or local backup JSON
+  await ensureDbReady({ forceRefresh: true });
   const isProd = process.env.NODE_ENV === 'production';
   const port = Number(process.env.PORT || 3000);
 
-  if (!isProd) {
+  if (!isProd && !IS_VERCEL) {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
@@ -3085,7 +3317,11 @@ async function startServer() {
   });
 }
 
-startServer().catch((err) => {
-  console.error('Failed to start server:', err);
-  process.exit(1);
-});
+if (!IS_VERCEL) {
+  startServer().catch((err) => {
+    console.error('Failed to start server:', err);
+    process.exit(1);
+  });
+}
+
+export default app;

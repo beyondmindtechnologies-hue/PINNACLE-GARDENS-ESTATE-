@@ -460,4 +460,12 @@ create policy "ceo_manage_property_images" on public.property_images
 -- 1) Bucket: "property-images" (PUBLIC read, CEO-only upload/update/delete, allowed MIME: image/jpeg, image/png, image/webp, max 5 MB)
 -- 2) Bucket: "report-attachments" (PRIVATE, authenticated owner or CEO read/download only, allowed MIME: pdf/jpg/png/docx, max 5 MB)
 
+-- NOTE: Complete RLS policies for all remaining tables (profiles, customers, leads update,
+-- activities, tasks, inspections, assignments, payment_plans, sales, payments, investments,
+-- investment_enquiries, consultations, notifications, audit_events, enquiry_consents,
+-- google_sheets_sync_logs) plus service-role persistence tables (app_state_records,
+-- revoked_tokens, auth_rate_limits) are defined idempotently in:
+--   supabase/migrations/001_persistence_and_rls.sql
+
+
 

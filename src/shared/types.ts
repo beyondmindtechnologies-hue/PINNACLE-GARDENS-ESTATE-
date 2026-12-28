@@ -55,6 +55,7 @@ export interface SafeUser {
 export interface ProfileRecord extends SafeUser {
   passwordHash: string;
   passwordSalt: string;
+  tokenVersion?: number;
   createdBy: string;
   updatedAt: string;
 }
@@ -438,6 +439,7 @@ export interface ReportAttachmentMeta {
   mimeType: string;
   sizeBytes: number;
   storedFilename: string;
+  storage?: 'supabase' | 'local';
 }
 
 export interface FollowUpReportRecord {

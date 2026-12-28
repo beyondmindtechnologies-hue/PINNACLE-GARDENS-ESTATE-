@@ -82,15 +82,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const changePassword = useCallback(async (currentPassword: string, newPassword: string) => {
-    const res = await apiRequest<{ ok: boolean; user: SafeUser }>('/api/auth/change-password', {
+    const res = await apiRequest<{ ok: boolean; token?: string; user: SafeUser }>('/api/auth/change-password', {
       method: 'POST',
       body: JSON.stringify({ currentPassword, newPassword }),
     });
+    if (res.token) {
+      setAuthToken(res.token);
+      setTokenState(res.token);
+    }
     setUser(res.user);
     return res.user;
   }, []);
 
   const logout = useCallback(() => {
+    void apiRequest('/api/auth/logout', { method: 'POST' }).catch(() => {
+      // Clear local session state even if network request fails
+    });
     setAuthToken(null);
     setTokenState(null);
     setUser(null);

@@ -2,6 +2,9 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
 export const SUPABASE_PROPERTY_BUCKET = 'property-images';
 export const SUPABASE_REPORTS_BUCKET = 'report-attachments';
+export const SUPABASE_STATE_TABLE = 'app_state_records';
+export const SUPABASE_REVOKED_TOKENS_TABLE = 'revoked_tokens';
+export const SUPABASE_RATE_LIMITS_TABLE = 'auth_rate_limits';
 
 export interface SupabaseEnvStatus {
   hasUrl: boolean;
@@ -16,9 +19,17 @@ export interface SupabaseHealthResult {
   connected: boolean;
   mode: 'supabase' | 'local_json';
   schemaReady: boolean;
+  appStateTableReady: boolean;
+  revokedTokensTableReady: boolean;
   buckets: {
     propertyImages: boolean;
     reportAttachments: boolean;
+  };
+  authHardening: {
+    sessionSecretConfigured: boolean;
+    envCeoConfigured: boolean;
+    rateLimitingEnabled: boolean;
+    tokenRevocationEnabled: boolean;
   };
   message: string;
 }
@@ -140,15 +151,28 @@ export function getSupabaseAdmin(): SupabaseClient | null {
   return resolveSupabaseAdmin().client;
 }
 
+function getAuthHardeningFlags() {
+  return {
+    sessionSecretConfigured: Boolean(process.env.SESSION_SECRET?.trim()),
+    envCeoConfigured: Boolean(process.env.CEO_ADMIN_PASSCODE?.trim()),
+    rateLimitingEnabled: true,
+    tokenRevocationEnabled: true,
+  };
+}
+
 export async function checkSupabaseHealth(): Promise<SupabaseHealthResult> {
   const env = getSupabaseEnvStatus();
+  const authHardening = getAuthHardeningFlags();
   if (!env.serverReady) {
     return {
       env,
       connected: false,
       mode: 'local_json',
       schemaReady: false,
+      appStateTableReady: false,
+      revokedTokensTableReady: false,
       buckets: { propertyImages: false, reportAttachments: false },
+      authHardening,
       message: `Missing server environment variable(s): ${env.missingVars.join(', ')}. Currently running on the built-in Express store.`,
     };
   }
@@ -160,20 +184,27 @@ export async function checkSupabaseHealth(): Promise<SupabaseHealthResult> {
       connected: false,
       mode: 'local_json',
       schemaReady: false,
+      appStateTableReady: false,
+      revokedTokensTableReady: false,
       buckets: { propertyImages: false, reportAttachments: false },
+      authHardening,
       message: reason || 'Unable to initialize Supabase client. Verify VITE_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY.',
     };
   }
 
   try {
-    const [profilesCheck, propertiesCheck, bucketsRes] = await Promise.all([
+    const [profilesCheck, propertiesCheck, stateTableCheck, revokedCheck, bucketsRes] = await Promise.all([
       client.from('profiles').select('id', { head: true, count: 'exact' }),
       client.from('properties').select('id', { head: true, count: 'exact' }),
+      client.from(SUPABASE_STATE_TABLE).select('record_id', { head: true, count: 'exact' }),
+      client.from(SUPABASE_REVOKED_TOKENS_TABLE).select('jti', { head: true, count: 'exact' }),
       client.storage.listBuckets(),
     ]);
 
     const schemaErrors = [profilesCheck.error?.message, propertiesCheck.error?.message].filter(Boolean);
     const schemaReady = schemaErrors.length === 0;
+    const appStateTableReady = !stateTableCheck.error;
+    const revokedTokensTableReady = !revokedCheck.error;
 
     const bucketNames = new Set((bucketsRes.data || []).map((b) => b.name));
     const propertyImages = bucketNames.has(SUPABASE_PROPERTY_BUCKET);
@@ -185,7 +216,10 @@ export async function checkSupabaseHealth(): Promise<SupabaseHealthResult> {
         connected: true,
         mode: 'local_json',
         schemaReady: false,
+        appStateTableReady,
+        revokedTokensTableReady,
         buckets: { propertyImages, reportAttachments },
+        authHardening,
         message: `Connected to Supabase, but tables are missing or inaccessible: ${schemaErrors.join(' | ')}. Run /supabase/schema.sql in your Supabase SQL Editor.`,
       };
     }
@@ -194,16 +228,24 @@ export async function checkSupabaseHealth(): Promise<SupabaseHealthResult> {
     if (!propertyImages) missingBuckets.push(SUPABASE_PROPERTY_BUCKET);
     if (!reportAttachments) missingBuckets.push(SUPABASE_REPORTS_BUCKET);
 
+    const pendingItems: string[] = [];
+    if (!appStateTableReady) pendingItems.push(`table ${SUPABASE_STATE_TABLE}`);
+    if (!revokedTokensTableReady) pendingItems.push(`table ${SUPABASE_REVOKED_TOKENS_TABLE}`);
+    if (missingBuckets.length > 0) pendingItems.push(`bucket(s) ${missingBuckets.join(', ')}`);
+
     return {
       env,
       connected: true,
-      mode: 'supabase',
+      mode: appStateTableReady ? 'supabase' : 'local_json',
       schemaReady: true,
+      appStateTableReady,
+      revokedTokensTableReady,
       buckets: { propertyImages, reportAttachments },
+      authHardening,
       message:
-        missingBuckets.length > 0
-          ? `Supabase database connected and tables verified. Storage bucket(s) not yet found: ${missingBuckets.join(', ')}.`
-          : 'Supabase database and both Storage buckets (property-images, report-attachments) are connected and ready.',
+        pendingItems.length > 0
+          ? `Supabase database connected. Still needed for full durable persistence: ${pendingItems.join('; ')}. Run supabase/migrations/001_persistence_and_rls.sql in Supabase SQL Editor after review.`
+          : 'Supabase database, durable persistence tables (app_state_records, revoked_tokens), and both Storage buckets (property-images, report-attachments) are connected and ready.',
     };
   } catch (err) {
     return {
@@ -211,7 +253,10 @@ export async function checkSupabaseHealth(): Promise<SupabaseHealthResult> {
       connected: false,
       mode: 'local_json',
       schemaReady: false,
+      appStateTableReady: false,
+      revokedTokensTableReady: false,
       buckets: { propertyImages: false, reportAttachments: false },
+      authHardening,
       message: err instanceof Error ? `Supabase connection check failed: ${err.message}` : 'Unable to reach Supabase right now.',
     };
   }
@@ -273,6 +318,16 @@ export async function downloadReportAttachmentFromSupabase(
   if (error || !data) return null;
   const arrBuf = await data.arrayBuffer();
   return Buffer.from(arrBuf);
+}
+
+export async function deleteReportAttachmentFromSupabase(storedFilename: string): Promise<void> {
+  const client = getSupabaseAdmin();
+  if (!client) return;
+  try {
+    await client.storage.from(SUPABASE_REPORTS_BUCKET).remove([storedFilename]);
+  } catch {
+    // Ignore storage cleanup failures
+  }
 }
 
 export async function ensureSupabaseBuckets(): Promise<{

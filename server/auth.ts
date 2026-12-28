@@ -1,7 +1,17 @@
 import crypto from 'crypto';
+import type { Request } from 'express';
 import type { ProfileRecord, SafeUser } from '../src/shared/types.ts';
+import {
+  getSupabaseAdmin,
+  SUPABASE_RATE_LIMITS_TABLE,
+  SUPABASE_REVOKED_TOKENS_TABLE,
+} from './supabase.ts';
 
 const EPHEMERAL_FALLBACK_SECRET = crypto.randomBytes(32).toString('hex');
+
+export function isSessionSecretConfigured(): boolean {
+  return Boolean(process.env.SESSION_SECRET?.trim());
+}
 
 function getSigningSecret(): string {
   return process.env.SESSION_SECRET?.trim() || EPHEMERAL_FALLBACK_SECRET;
@@ -32,14 +42,23 @@ export function safeEqualString(a: string, b: string): boolean {
 }
 
 export function toSafeUser(profile: ProfileRecord): SafeUser {
-  const { passwordHash: _ph, passwordSalt: _ps, createdBy: _cb, updatedAt: _ua, ...safe } = profile;
+  const {
+    passwordHash: _ph,
+    passwordSalt: _ps,
+    tokenVersion: _tv,
+    createdBy: _cb,
+    updatedAt: _ua,
+    ...safe
+  } = profile;
   return safe;
 }
 
-interface TokenPayload {
+export interface TokenPayload {
+  jti: string;
   sub: string;
   role: 'ceo' | 'staff';
   email: string;
+  ver: number;
   iat: number;
   exp: number;
   envOverride?: boolean;
@@ -47,9 +66,16 @@ interface TokenPayload {
 
 const TOKEN_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
 
-export function signSessionToken(payload: Omit<TokenPayload, 'iat' | 'exp'>): string {
+export function signSessionToken(
+  payload: Omit<TokenPayload, 'jti' | 'iat' | 'exp' | 'ver'> & { ver?: number }
+): string {
   const full: TokenPayload = {
-    ...payload,
+    jti: crypto.randomBytes(16).toString('hex'),
+    sub: payload.sub,
+    role: payload.role,
+    email: payload.email,
+    ver: payload.ver ?? 1,
+    envOverride: payload.envOverride,
     iat: Date.now(),
     exp: Date.now() + TOKEN_TTL_MS,
   };
@@ -82,4 +108,204 @@ export function getEnvCeoCredentials(): { email: string; passcode: string } | nu
   if (!passcode) return null;
   const email = (process.env.CEO_ADMIN_EMAIL?.trim() || 'ceo@pinnaclegardenestate.ng').toLowerCase();
   return { email, passcode };
+}
+
+// ======================================================
+// Server-side token revocation (in-memory + Supabase)
+// ======================================================
+
+const memoryRevokedTokens = new Map<string, number>();
+
+function pruneRevokedTokens() {
+  const now = Date.now();
+  for (const [jti, exp] of memoryRevokedTokens.entries()) {
+    if (exp <= now) memoryRevokedTokens.delete(jti);
+  }
+}
+
+export async function revokeSessionToken(
+  jti: string | undefined,
+  userId: string,
+  expiresAtMs: number,
+  reason = 'logout'
+): Promise<void> {
+  if (!jti) return;
+  pruneRevokedTokens();
+  memoryRevokedTokens.set(jti, expiresAtMs);
+
+  const client = getSupabaseAdmin();
+  if (!client) return;
+  try {
+    await client.from(SUPABASE_REVOKED_TOKENS_TABLE).upsert(
+      {
+        jti,
+        user_id: userId,
+        reason,
+        revoked_at: new Date().toISOString(),
+        expires_at: new Date(expiresAtMs).toISOString(),
+      },
+      { onConflict: 'jti' }
+    );
+    // Opportunistic cleanup of expired revocations
+    await client
+      .from(SUPABASE_REVOKED_TOKENS_TABLE)
+      .delete()
+      .lt('expires_at', new Date().toISOString());
+  } catch {
+    // Table may not exist yet before migration 001 is run; in-memory revocation still applies
+  }
+}
+
+export async function isTokenRevoked(jti: string | undefined): Promise<boolean> {
+  if (!jti) return false;
+  pruneRevokedTokens();
+  const memExp = memoryRevokedTokens.get(jti);
+  if (memExp && memExp > Date.now()) return true;
+
+  const client = getSupabaseAdmin();
+  if (!client) return false;
+  try {
+    const { data, error } = await client
+      .from(SUPABASE_REVOKED_TOKENS_TABLE)
+      .select('jti, expires_at')
+      .eq('jti', jti)
+      .maybeSingle();
+    if (error || !data) return false;
+    const expMs = Date.parse(String(data.expires_at));
+    if (Number.isFinite(expMs) && expMs > Date.now()) {
+      memoryRevokedTokens.set(jti, expMs);
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+// ======================================================
+// Authentication rate limiting (in-memory + Supabase)
+// ======================================================
+
+interface RateEntry {
+  attempts: number;
+  windowStartMs: number;
+  blockedUntilMs: number | null;
+}
+
+const memoryRateLimits = new Map<string, RateEntry>();
+
+export function getClientIp(req: Request): string {
+  const forwarded = req.headers['x-forwarded-for'];
+  if (typeof forwarded === 'string' && forwarded.trim()) {
+    return forwarded.split(',')[0].trim();
+  }
+  return req.ip || req.socket.remoteAddress || 'unknown';
+}
+
+function hashRateKey(raw: string): string {
+  return crypto.createHash('sha256').update(raw).digest('hex').slice(0, 32);
+}
+
+export function buildRateKey(bucket: string, part: string): string {
+  return `${bucket}:${hashRateKey(part.trim().toLowerCase())}`;
+}
+
+export async function checkAndIncrementRateLimit(
+  bucketKey: string,
+  maxAttempts: number,
+  windowMs: number
+): Promise<{ allowed: boolean; retryAfterSec: number }> {
+  const now = Date.now();
+
+  // In-memory tracking first
+  const mem = memoryRateLimits.get(bucketKey);
+  if (mem && mem.blockedUntilMs && mem.blockedUntilMs > now) {
+    return { allowed: false, retryAfterSec: Math.ceil((mem.blockedUntilMs - now) / 1000) };
+  }
+
+  let entry: RateEntry;
+  if (!mem || now - mem.windowStartMs > windowMs) {
+    entry = { attempts: 1, windowStartMs: now, blockedUntilMs: null };
+  } else {
+    entry = {
+      attempts: mem.attempts + 1,
+      windowStartMs: mem.windowStartMs,
+      blockedUntilMs: mem.blockedUntilMs,
+    };
+  }
+
+  if (entry.attempts > maxAttempts) {
+    entry.blockedUntilMs = entry.windowStartMs + windowMs;
+  }
+  memoryRateLimits.set(bucketKey, entry);
+
+  // Best-effort cross-instance sync via Supabase when migration table exists
+  const client = getSupabaseAdmin();
+  if (client) {
+    try {
+      const { data, error } = await client
+        .from(SUPABASE_RATE_LIMITS_TABLE)
+        .select('attempts, window_started_at, blocked_until')
+        .eq('bucket_key', bucketKey)
+        .maybeSingle();
+
+      if (!error) {
+        if (data?.blocked_until) {
+          const blockedMs = Date.parse(String(data.blocked_until));
+          if (Number.isFinite(blockedMs) && blockedMs > now) {
+            memoryRateLimits.set(bucketKey, {
+              attempts: Number(data.attempts || maxAttempts + 1),
+              windowStartMs: Date.parse(String(data.window_started_at)) || now,
+              blockedUntilMs: blockedMs,
+            });
+            return { allowed: false, retryAfterSec: Math.ceil((blockedMs - now) / 1000) };
+          }
+        }
+        const remoteStart = data?.window_started_at ? Date.parse(String(data.window_started_at)) : 0;
+        const remoteExpired = !remoteStart || now - remoteStart > windowMs;
+        const nextAttempts = remoteExpired ? 1 : Number(data?.attempts || 0) + 1;
+        const nextStart = remoteExpired ? now : remoteStart;
+        const nextBlocked = nextAttempts > maxAttempts ? nextStart + windowMs : null;
+
+        await client.from(SUPABASE_RATE_LIMITS_TABLE).upsert(
+          {
+            bucket_key: bucketKey,
+            attempts: nextAttempts,
+            window_started_at: new Date(nextStart).toISOString(),
+            blocked_until: nextBlocked ? new Date(nextBlocked).toISOString() : null,
+          },
+          { onConflict: 'bucket_key' }
+        );
+
+        memoryRateLimits.set(bucketKey, {
+          attempts: nextAttempts,
+          windowStartMs: nextStart,
+          blockedUntilMs: nextBlocked,
+        });
+
+        if (nextBlocked && nextBlocked > now) {
+          return { allowed: false, retryAfterSec: Math.ceil((nextBlocked - now) / 1000) };
+        }
+        return { allowed: true, retryAfterSec: 0 };
+      }
+    } catch {
+      // Fallback to in-memory counter if table isn't created yet
+    }
+  }
+
+  if (entry.blockedUntilMs && entry.blockedUntilMs > now) {
+    return { allowed: false, retryAfterSec: Math.ceil((entry.blockedUntilMs - now) / 1000) };
+  }
+  return { allowed: true, retryAfterSec: 0 };
+}
+
+export async function clearRateLimit(bucketKey: string): Promise<void> {
+  memoryRateLimits.delete(bucketKey);
+  const client = getSupabaseAdmin();
+  if (!client) return;
+  try {
+    await client.from(SUPABASE_RATE_LIMITS_TABLE).delete().eq('bucket_key', bucketKey);
+  } catch {
+    // Ignore if table not migrated yet
+  }
 }
