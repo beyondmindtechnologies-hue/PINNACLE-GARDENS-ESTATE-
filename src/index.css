@@ -1,0 +1,65 @@
+@import "tailwindcss";
+
+@theme {
+  --color-forest: #064E3B;
+  --color-forest-deep: #04382B;
+  --color-primary: #047857;
+  --color-emerald-brand: #10B981;
+  --color-mint: #D1FAE5;
+  --color-pale: #F0FDF4;
+  --color-ink: #0F172A;
+  --color-slate-muted: #64748B;
+  --color-line: #E2E8F0;
+  --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    color: var(--color-ink);
+    background-color: var(--color-pale);
+    scroll-behavior: smooth;
+    overflow-x: hidden;
+  }
+
+  body {
+    overflow-x: hidden;
+    min-height: 100vh;
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Subtle custom scrollbars for dashboard tables & sidebars */
+.pge-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.pge-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.pge-scroll::-webkit-scrollbar-thumb {
+  background: rgba(6, 78, 59, 0.22);
+  border-radius: 9999px;
+}
+.pge-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(6, 78, 59, 0.4);
+}

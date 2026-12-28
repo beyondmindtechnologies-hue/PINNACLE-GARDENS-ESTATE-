@@ -1,0 +1,3091 @@
+import dotenv from 'dotenv';
+dotenv.config();
+
+import express, { type NextFunction, type Request, type Response } from 'express';
+import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
+import { createServer as createViteServer } from 'vite';
+import { z } from 'zod';
+import {
+  getEnvCeoCredentials,
+  hashPassword,
+  safeEqualString,
+  signSessionToken,
+  toSafeUser,
+  verifyPassword,
+  verifySessionToken,
+} from './server/auth.ts';
+import { genId, genRef, getDb, logAudit, pushNotification, saveDb } from './server/db.ts';
+import {
+  checkSupabaseHealth,
+  ensureSupabaseBuckets,
+  getSupabaseAdmin,
+  uploadPropertyImageToSupabase,
+} from './server/supabase.ts';
+import type {
+  ActivityRecord,
+  CustomerRecord,
+  FollowUpReportRecord,
+  InspectionRecord,
+  LeadRecord,
+  PropertyRecord,
+  ReportAttachmentMeta,
+  ReportReviewStatus,
+  SafeUser,
+  UserRole,
+} from './src/shared/types.ts';
+
+declare global {
+  namespace Express {
+    interface Request {
+      authUser?: SafeUser;
+    }
+  }
+}
+
+const app = express();
+const defaultJsonParser = express.json({ limit: '1mb' });
+const reportJsonParser = express.json({ limit: '8mb' });
+app.use((req, res, next) => {
+  if (
+    (req.path.startsWith('/api/reports') && (req.method === 'POST' || req.method === 'PATCH')) ||
+    (req.path === '/api/admin/properties/upload-image' && req.method === 'POST')
+  ) {
+    reportJsonParser(req, res, next);
+    return;
+  }
+  defaultJsonParser(req, res, next);
+});
+
+// Security headers (no X-Frame-Options so AI Studio preview iframe works cleanly)
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  next();
+});
+
+const UPLOADS_DIR = path.resolve(process.cwd(), 'data', 'uploads');
+const PROP_IMAGES_DIR = path.resolve(process.cwd(), 'data', 'uploads', 'properties');
+const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
+const ALLOWED_UPLOAD_TYPES: Record<string, string[]> = {
+  '.pdf': ['application/pdf'],
+  '.jpg': ['image/jpeg'],
+  '.jpeg': ['image/jpeg'],
+  '.png': ['image/png'],
+  '.docx': ['application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
+};
+const ALLOWED_PROPERTY_IMAGE_TYPES: Record<string, string> = {
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+};
+
+function ensureUploadsDir() {
+  if (!fs.existsSync(UPLOADS_DIR)) {
+    fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+  }
+}
+
+function ensurePropertyImagesDir() {
+  if (!fs.existsSync(PROP_IMAGES_DIR)) {
+    fs.mkdirSync(PROP_IMAGES_DIR, { recursive: true });
+  }
+}
+
+function validateFileSignature(ext: string, buf: Buffer): boolean {
+  if (buf.length < 4) return false;
+  if (ext === '.pdf') return buf.slice(0, 4).toString('ascii') === '%PDF';
+  if (ext === '.png') return buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
+  if (ext === '.jpg' || ext === '.jpeg') return buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+  if (ext === '.webp') {
+    return (
+      buf.length >= 12 &&
+      buf.slice(0, 4).toString('ascii') === 'RIFF' &&
+      buf.slice(8, 12).toString('ascii') === 'WEBP'
+    );
+  }
+  if (ext === '.docx') return buf[0] === 0x50 && buf[1] === 0x4b && buf[2] === 0x03 && buf[3] === 0x04;
+  return false;
+}
+
+async function savePropertyImage(payload: {
+  originalName: string;
+  mimeType: string;
+  base64Data: string;
+}): Promise<
+  | { ok: true; url: string; filename: string; storage: 'supabase' | 'local' }
+  | { ok: false; error: string }
+> {
+  const cleanOriginal = path.basename(payload.originalName).replace(/[\r\n"]/g, '_').slice(0, 140);
+  const ext = path.extname(cleanOriginal).toLowerCase();
+  const expectedMime = ALLOWED_PROPERTY_IMAGE_TYPES[ext];
+  if (!expectedMime || payload.mimeType !== expectedMime) {
+    return { ok: false, error: 'Unsupported image format. Please upload JPG, JPEG, PNG, or WebP.' };
+  }
+  const rawBase64 = payload.base64Data.includes(',')
+    ? payload.base64Data.slice(payload.base64Data.indexOf(',') + 1)
+    : payload.base64Data;
+  const buffer = Buffer.from(rawBase64, 'base64');
+  if (buffer.length === 0 || buffer.length > MAX_UPLOAD_BYTES) {
+    return { ok: false, error: 'Each property image must be 5 MB or smaller.' };
+  }
+  if (!validateFileSignature(ext, buffer)) {
+    return { ok: false, error: 'Image file contents do not match the selected image type.' };
+  }
+  const storedFilename = `${crypto.randomBytes(12).toString('hex')}${ext}`;
+
+  if (getSupabaseAdmin()) {
+    const uploaded = await uploadPropertyImageToSupabase(storedFilename, buffer, expectedMime);
+    if (!uploaded.ok) {
+      return { ok: false, error: `Supabase Storage upload failed: ${uploaded.error}` };
+    }
+    return {
+      ok: true,
+      filename: storedFilename,
+      url: uploaded.publicUrl,
+      storage: 'supabase',
+    };
+  }
+
+  ensurePropertyImagesDir();
+  const targetPath = path.resolve(PROP_IMAGES_DIR, storedFilename);
+  if (!targetPath.startsWith(PROP_IMAGES_DIR + path.sep)) {
+    return { ok: false, error: 'Invalid image destination.' };
+  }
+  fs.writeFileSync(targetPath, buffer);
+  return {
+    ok: true,
+    filename: storedFilename,
+    url: `/api/public/property-images/${storedFilename}`,
+    storage: 'local',
+  };
+}
+
+function generateNextStaffCode(db: ReturnType<typeof getDb>): string {
+  let maxNum = 0;
+  for (const p of db.profiles) {
+    if (!p.staffId) continue;
+    const match = /^PGE-STAFF-(\d+)$/i.exec(p.staffId.trim());
+    if (match) {
+      const n = Number(match[1]);
+      if (Number.isFinite(n) && n > maxNum) maxNum = n;
+    }
+  }
+  let candidateNum = maxNum + 1;
+  while (true) {
+    const code = `PGE-STAFF-${String(candidateNum).padStart(4, '0')}`;
+    const taken = db.profiles.some((p) => (p.staffId || '').toUpperCase() === code);
+    if (!taken) return code;
+    candidateNum += 1;
+  }
+}
+
+function saveReportAttachment(payload: {
+  originalName: string;
+  mimeType: string;
+  base64Data: string;
+}): { ok: true; meta: ReportAttachmentMeta } | { ok: false; error: string } {
+  const cleanOriginal = path.basename(payload.originalName).replace(/[\r\n"]/g, '_').slice(0, 140);
+  const ext = path.extname(cleanOriginal).toLowerCase();
+  const allowedMimes = ALLOWED_UPLOAD_TYPES[ext];
+  if (!allowedMimes || !allowedMimes.includes(payload.mimeType)) {
+    return { ok: false, error: 'Unsupported file type. Allowed formats: PDF, JPG, PNG, or DOCX.' };
+  }
+  const rawBase64 = payload.base64Data.includes(',')
+    ? payload.base64Data.slice(payload.base64Data.indexOf(',') + 1)
+    : payload.base64Data;
+  const buffer = Buffer.from(rawBase64, 'base64');
+  if (buffer.length === 0 || buffer.length > MAX_UPLOAD_BYTES) {
+    return { ok: false, error: 'Attachment must be between 1 byte and 5 MB.' };
+  }
+  if (!validateFileSignature(ext, buffer)) {
+    return { ok: false, error: 'File contents do not match the declared file type.' };
+  }
+  ensureUploadsDir();
+  const storedFilename = `${crypto.randomBytes(12).toString('hex')}${ext}`;
+  const targetPath = path.resolve(UPLOADS_DIR, storedFilename);
+  if (!targetPath.startsWith(UPLOADS_DIR + path.sep)) {
+    return { ok: false, error: 'Invalid upload destination.' };
+  }
+  fs.writeFileSync(targetPath, buffer);
+  return {
+    ok: true,
+    meta: {
+      originalName: cleanOriginal,
+      mimeType: payload.mimeType,
+      sizeBytes: buffer.length,
+      storedFilename,
+    },
+  };
+}
+
+function deleteStoredAttachmentFile(meta?: ReportAttachmentMeta | null) {
+  if (!meta?.storedFilename) return;
+  const safeName = path.basename(meta.storedFilename);
+  const fullPath = path.resolve(UPLOADS_DIR, safeName);
+  if (fullPath.startsWith(UPLOADS_DIR + path.sep) && fs.existsSync(fullPath)) {
+    try {
+      fs.unlinkSync(fullPath);
+    } catch {
+      // Ignore cleanup failures
+    }
+  }
+}
+
+const envCeoVirtualUser = (email: string): SafeUser => ({
+  id: 'ceo-env-primary',
+  staffId: 'CEO-001',
+  fullName: 'Chief Executive Officer',
+  email,
+  phone: '',
+  role: 'ceo',
+  department: 'Executive Management',
+  jobPosition: 'Chief Executive Officer',
+  status: 'active',
+  employmentStatus: 'Active',
+  dateJoined: new Date(0).toISOString().slice(0, 10),
+  mustChangePassword: false,
+  createdAt: new Date(0).toISOString(),
+});
+
+function hasDbCeo(): boolean {
+  const db = getDb();
+  return db.profiles.some((p) => p.role === 'ceo');
+}
+
+function getBearerUser(req: Request): SafeUser | null {
+  const header = req.headers.authorization;
+  if (!header || !header.startsWith('Bearer ')) return null;
+  const token = header.slice(7).trim();
+  const payload = verifySessionToken(token);
+  if (!payload) return null;
+
+  if (payload.envOverride) {
+    const envCeo = getEnvCeoCredentials();
+    if (!envCeo) return null;
+    return envCeoVirtualUser(envCeo.email);
+  }
+
+  const db = getDb();
+  const profile = db.profiles.find((p) => p.id === payload.sub);
+  if (!profile || profile.status !== 'active') return null;
+  return toSafeUser(profile);
+}
+
+function requireAuth(req: Request, res: Response, next: NextFunction) {
+  const user = getBearerUser(req);
+  if (!user) {
+    res.status(401).json({ error: 'Authentication required. Please log in.' });
+    return;
+  }
+  req.authUser = user;
+  next();
+}
+
+function requireCeo(req: Request, res: Response, next: NextFunction) {
+  const user = getBearerUser(req);
+  if (!user) {
+    res.status(401).json({ error: 'Authentication required. Please log in.' });
+    return;
+  }
+  if (user.role !== 'ceo') {
+    res.status(403).json({ error: 'Administrator (CEO) authorization required.' });
+    return;
+  }
+  req.authUser = user;
+  next();
+}
+
+function recordSheetsPendingIfEnabled(entityType: keyof ReturnType<typeof getDb>['sheetsConfig']['syncEntities'], recordId: string) {
+  const db = getDb();
+  if (!db.sheetsConfig.enabled || !db.sheetsConfig.syncEntities[entityType]) return;
+  const key = `${entityType}:${recordId}`;
+  if (db.sheetsSyncLogs.some((l) => l.idempotencyKey === key)) return;
+  const configured = Boolean(process.env.GOOGLE_SERVICE_ACCOUNT_JSON?.trim() && db.sheetsConfig.spreadsheetId.trim());
+  db.sheetsSyncLogs.unshift({
+    id: genId('sync'),
+    entityType,
+    recordId,
+    idempotencyKey: key,
+    status: configured ? 'pending' : 'failed',
+    errorMessage: configured
+      ? 'Queued for manual or scheduled Google Sheets sync.'
+      : 'Google Sheets service account credentials are not configured on the server.',
+    createdAt: new Date().toISOString(),
+  });
+}
+
+function neutralizeCsvCell(value: unknown): string {
+  const str = String(value ?? '').replace(/\r?\n/g, ' ');
+  const trimmed = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+  return `"${trimmed.replace(/"/g, '""')}"`;
+}
+
+// ---------- Helpers for public validation ----------
+const phoneSchema = z.string().trim().min(7, 'Please enter a valid phone number.').max(25);
+
+const publicEnquirySchema = z.object({
+  enquiryType: z.enum(['Purchase', 'Land', 'Rental', 'General']).default('Purchase'),
+  fullName: z.string().trim().min(2, 'Full name is required.').max(120),
+  phone: phoneSchema,
+  whatsapp: z.string().trim().max(25).optional().default(''),
+  email: z.string().trim().email('Enter a valid email address.').or(z.literal('')).optional().default(''),
+  preferredContactMethod: z.enum(['Phone', 'WhatsApp', 'Email', 'In-Person']).default('Phone'),
+  address: z.string().trim().max(250).optional().default(''),
+  occupation: z.string().trim().max(120).optional().default(''),
+  customerType: z.enum(['Individual', 'Company', 'Investor']).default('Individual'),
+  propertyCategory: z.string().trim().max(60).default('House'),
+  propertyType: z.string().trim().max(80).default(''),
+  phase: z.enum(['Phase 1', 'Phase 2', 'Phase 3', 'Other', 'Not Sure']).default('Not Sure'),
+  preferredLocation: z.string().trim().max(160).optional().default('Ikeja, Lagos'),
+  propertyId: z.string().trim().max(60).nullable().optional().default(null),
+  propertyRef: z.string().trim().max(60).optional().default(''),
+  plotSize: z.string().trim().max(60).optional().default(''),
+  bedrooms: z.number().int().min(0).max(20).nullable().optional().default(null),
+  minBudget: z.number().min(0).nullable().optional().default(null),
+  maxBudget: z.number().min(0).nullable().optional().default(null),
+  paymentPreference: z.string().trim().max(80).optional().default('Not Sure'),
+  instalmentDetails: z
+    .object({
+      initialDeposit: z.number().min(0).optional(),
+      durationMonths: z.number().int().min(1).max(120).optional(),
+      frequency: z.enum(['Monthly', 'Quarterly', 'Other']).optional(),
+      additionalInfo: z.string().trim().max(400).optional(),
+    })
+    .optional(),
+  rentalMoveInDate: z.string().trim().max(40).optional(),
+  rentalDuration: z.string().trim().max(40).optional(),
+  occupants: z.number().int().min(1).max(30).nullable().optional().default(null),
+  purpose: z.string().trim().max(160).optional().default(''),
+  preferredInspectionDate: z.string().trim().max(40).optional().default(''),
+  preferredInspectionTime: z.string().trim().max(40).optional().default(''),
+  notes: z.string().trim().max(1500).optional().default(''),
+  source: z
+    .enum(['Website', 'Facebook', 'Instagram', 'Google', 'Referral', 'WhatsApp', 'Walk-in', 'Other'])
+    .default('Website'),
+  consentAccepted: z.literal(true, {
+    message: 'Consent to be contacted is required before submission.',
+  }),
+});
+
+function upsertCustomerFromEnquiry(params: {
+  fullName: string;
+  phone: string;
+  whatsapp?: string;
+  email: string;
+  address?: string;
+  occupation?: string;
+  customerType: 'Individual' | 'Company' | 'Investor';
+  source: CustomerRecord['leadSource'];
+  propertyId?: string | null;
+  createdById: string;
+  assignedStaffId: string | null;
+  notes?: string;
+}): CustomerRecord {
+  const db = getDb();
+  const normalizedPhone = params.phone.replace(/\s+/g, '');
+  let existing = db.customers.find(
+    (c) => c.phone.replace(/\s+/g, '') === normalizedPhone
+  );
+  const now = new Date().toISOString();
+  if (existing) {
+    if (params.propertyId && !existing.interestedPropertyIds.includes(params.propertyId)) {
+      existing.interestedPropertyIds.push(params.propertyId);
+    }
+    if (params.email && !existing.email) existing.email = params.email;
+    if (params.whatsapp && !existing.whatsapp) existing.whatsapp = params.whatsapp;
+    if (params.address && !existing.address) existing.address = params.address;
+    existing.updatedAt = now;
+    return existing;
+  }
+
+  const created: CustomerRecord = {
+    id: genId('cus'),
+    customerCode: genRef('CUST'),
+    fullName: params.fullName,
+    phone: params.phone,
+    whatsapp: params.whatsapp || params.phone,
+    email: params.email,
+    address: params.address || '',
+    occupation: params.occupation || '',
+    customerType: params.customerType,
+    leadSource: params.source,
+    interestedPropertyIds: params.propertyId ? [params.propertyId] : [],
+    notes: params.notes || '',
+    createdById: params.createdById,
+    assignedStaffId: params.assignedStaffId,
+    createdAt: now,
+    updatedAt: now,
+  };
+  db.customers.unshift(created);
+  return created;
+}
+
+// ======================================================
+// PUBLIC ENDPOINTS (NO LOGIN REQUIRED)
+// ======================================================
+
+app.get('/api/public/config', (_req, res) => {
+  const db = getDb();
+  res.json({
+    settings: db.settings,
+    paymentPlans: db.paymentPlans,
+    investments: db.investments,
+    demoDataNotice: db.settings.noticeBanner,
+  });
+});
+
+app.get('/api/public/properties', (req, res) => {
+  const db = getDb();
+  const q = String(req.query.q || '').trim().toLowerCase();
+  const category = String(req.query.category || '').trim();
+  const listingType = String(req.query.listingType || '').trim();
+  const phase = String(req.query.phase || '').trim();
+  const propertyType = String(req.query.propertyType || '').trim();
+  const minPrice = Number(req.query.minPrice || 0);
+  const maxPrice = Number(req.query.maxPrice || 0);
+  const minBeds = Number(req.query.minBeds || 0);
+  const minPlot = Number(req.query.minPlot || 0);
+  const paymentPlanId = String(req.query.paymentPlanId || '').trim();
+  const availability = String(req.query.availability || '').trim();
+
+  // Only published (and reserved if explicitly filtered) properties appear publicly
+  let list = db.properties.filter((p) => {
+    if (availability === 'Reserved') return p.availability === 'Reserved';
+    if (availability === 'All') return p.availability === 'Published' || p.availability === 'Reserved';
+    return p.availability === 'Published';
+  });
+
+  if (q) {
+    list = list.filter(
+      (p) =>
+        p.title.toLowerCase().includes(q) ||
+        p.location.toLowerCase().includes(q) ||
+        p.propertyType.toLowerCase().includes(q) ||
+        p.referenceCode.toLowerCase().includes(q) ||
+        p.summary.toLowerCase().includes(q)
+    );
+  }
+  if (category && category !== 'All') {
+    list = list.filter((p) => p.category === category);
+  }
+  if (listingType && listingType !== 'All') {
+    list = list.filter((p) => p.listingType === listingType);
+  }
+  if (phase && phase !== 'All') {
+    list = list.filter((p) => p.phase === phase);
+  }
+  if (propertyType && propertyType !== 'All') {
+    list = list.filter((p) => p.propertyType === propertyType);
+  }
+  if (Number.isFinite(minPrice) && minPrice > 0) {
+    list = list.filter((p) => p.price >= minPrice);
+  }
+  if (Number.isFinite(maxPrice) && maxPrice > 0) {
+    list = list.filter((p) => p.price <= maxPrice);
+  }
+  if (Number.isFinite(minBeds) && minBeds > 0) {
+    list = list.filter((p) => (p.bedrooms ?? 0) >= minBeds);
+  }
+  if (Number.isFinite(minPlot) && minPlot > 0) {
+    list = list.filter((p) => p.plotSizeSqm >= minPlot);
+  }
+  if (paymentPlanId && paymentPlanId !== 'All') {
+    list = list.filter((p) => p.paymentOptionIds.includes(paymentPlanId));
+  }
+
+  res.json({ properties: list, total: list.length });
+});
+
+app.get('/api/public/properties/:id', (req, res) => {
+  const db = getDb();
+  const prop = db.properties.find((p) => p.id === req.params.id || p.slug === req.params.id);
+  if (!prop || !['Published', 'Reserved'].includes(prop.availability)) {
+    res.status(404).json({ error: 'Property listing not found or unavailable.' });
+    return;
+  }
+  res.json({ property: prop });
+});
+
+app.get('/api/public/property-images/:filename', (req, res) => {
+  const safeName = path.basename(req.params.filename);
+  const ext = path.extname(safeName).toLowerCase();
+  const mime = ALLOWED_PROPERTY_IMAGE_TYPES[ext];
+  if (!mime || safeName !== req.params.filename) {
+    res.status(404).json({ error: 'Image not found.' });
+    return;
+  }
+  const fullPath = path.resolve(PROP_IMAGES_DIR, safeName);
+  if (!fullPath.startsWith(PROP_IMAGES_DIR + path.sep) || !fs.existsSync(fullPath)) {
+    res.status(404).json({ error: 'Image not found.' });
+    return;
+  }
+  res.setHeader('Content-Type', mime);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Cache-Control', 'public, max-age=86400');
+  res.sendFile(fullPath);
+});
+
+app.post('/api/public/enquiries', (req, res) => {
+  const parsed = publicEnquirySchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Please check form fields.' });
+    return;
+  }
+
+  const data = parsed.data;
+  const db = getDb();
+  const now = new Date().toISOString();
+  const enquiryRef = genRef('PGE');
+
+  const customer = upsertCustomerFromEnquiry({
+    fullName: data.fullName,
+    phone: data.phone,
+    whatsapp: data.whatsapp,
+    email: data.email || '',
+    address: data.address,
+    occupation: data.occupation,
+    customerType: data.customerType,
+    source: data.source,
+    propertyId: data.propertyId,
+    createdById: 'public-portal',
+    assignedStaffId: null,
+    notes: data.notes,
+  });
+
+  const lead: LeadRecord = {
+    id: genId('lead'),
+    enquiryRef,
+    customerId: customer.id,
+    customerName: data.fullName,
+    customerPhone: data.phone,
+    customerEmail: data.email || '',
+    enquiryType: data.enquiryType,
+    propertyCategory: data.propertyCategory,
+    propertyType: data.propertyType || data.propertyCategory,
+    phase: data.phase,
+    preferredLocation: data.preferredLocation || 'Ikeja, Lagos',
+    propertyId: data.propertyId || null,
+    propertyRef: data.propertyRef || '',
+    plotSize: data.plotSize || '',
+    bedrooms: data.bedrooms ?? null,
+    minBudget: data.minBudget ?? null,
+    maxBudget: data.maxBudget ?? null,
+    paymentPreference: data.paymentPreference || 'Not Sure',
+    instalmentDetails: data.instalmentDetails,
+    rentalMoveInDate: data.rentalMoveInDate,
+    rentalDuration: data.rentalDuration,
+    occupants: data.occupants ?? null,
+    purpose: data.purpose || '',
+    source: data.source,
+    stage: 'New',
+    notes: data.notes || '',
+    createdById: 'public-portal',
+    assignedStaffId: null,
+    consentRecordedAt: now,
+    createdAt: now,
+    updatedAt: now,
+  };
+  db.leads.unshift(lead);
+
+  db.enquiryConsents.unshift({
+    id: genId('cns'),
+    enquiryRef,
+    leadId: lead.id,
+    customerPhone: data.phone,
+    consentText: 'Customer consented to be contacted by Pinnacle Garden Estate regarding this enquiry.',
+    acceptedAt: now,
+  });
+
+  db.activities.unshift({
+    id: genId('act'),
+    leadId: lead.id,
+    customerId: customer.id,
+    staffId: null,
+    staffName: 'Public Website Portal',
+    type: 'Lead Created',
+    origin: 'system',
+    summary: `New ${data.enquiryType} enquiry (${enquiryRef}) submitted via ${data.source}.`,
+    createdAt: now,
+  });
+
+  if (data.preferredInspectionDate) {
+    const property = data.propertyId ? db.properties.find((p) => p.id === data.propertyId) : null;
+    const insp: InspectionRecord = {
+      id: genId('ins'),
+      leadId: lead.id,
+      customerId: customer.id,
+      customerName: data.fullName,
+      customerPhone: data.phone,
+      propertyId: property?.id ?? null,
+      propertyTitle: property?.title || data.propertyRef || `${data.propertyCategory} Enquiry`,
+      phase: data.phase,
+      preferredDate: data.preferredInspectionDate,
+      preferredTime: data.preferredInspectionTime || '10:00',
+      status: 'Requested',
+      assignedStaffId: null,
+      outcomeNotes: '',
+      createdAt: now,
+      updatedAt: now,
+    };
+    db.inspections.unshift(insp);
+    pushNotification({
+      recipientRole: 'ceo',
+      recipientUserId: null,
+      title: 'Inspection Request Received',
+      message: `${data.fullName} requested an inspection for ${insp.preferredDate} (pending confirmation).`,
+      category: 'Inspection',
+    });
+    recordSheetsPendingIfEnabled('inspections', insp.id);
+  }
+
+  pushNotification({
+    recipientRole: 'ceo',
+    recipientUserId: null,
+    title: `New ${data.enquiryType} Enquiry`,
+    message: `${data.fullName} (${data.phone}) submitted ref ${enquiryRef}.`,
+    category: 'Enquiry',
+  });
+
+  recordSheetsPendingIfEnabled(data.enquiryType === 'Purchase' || data.enquiryType === 'Land' ? 'propertyEnquiries' : 'customerEnquiries', lead.id);
+  saveDb();
+
+  res.status(201).json({
+    ok: true,
+    enquiryRef,
+    leadId: lead.id,
+    message: 'Your enquiry has been recorded and assigned a reference number.',
+  });
+});
+
+const inspectionRequestSchema = z.object({
+  fullName: z.string().trim().min(2).max(120),
+  phone: phoneSchema,
+  email: z.string().trim().email().or(z.literal('')).optional().default(''),
+  propertyId: z.string().trim().max(60).nullable().optional().default(null),
+  propertyTitle: z.string().trim().min(2).max(160),
+  phase: z.enum(['Phase 1', 'Phase 2', 'Phase 3', 'Other', 'Not Sure']).default('Not Sure'),
+  preferredDate: z.string().trim().min(6).max(40),
+  preferredTime: z.string().trim().min(2).max(40),
+  notes: z.string().trim().max(800).optional().default(''),
+});
+
+app.post('/api/public/inspections', (req, res) => {
+  const parsed = inspectionRequestSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid inspection request.' });
+    return;
+  }
+  const d = parsed.data;
+  const db = getDb();
+  const now = new Date().toISOString();
+  const customer = upsertCustomerFromEnquiry({
+    fullName: d.fullName,
+    phone: d.phone,
+    email: d.email || '',
+    customerType: 'Individual',
+    source: 'Website',
+    propertyId: d.propertyId,
+    createdById: 'public-portal',
+    assignedStaffId: null,
+  });
+
+  const leadRef = genRef('INS');
+  const lead: LeadRecord = {
+    id: genId('lead'),
+    enquiryRef: leadRef,
+    customerId: customer.id,
+    customerName: d.fullName,
+    customerPhone: d.phone,
+    customerEmail: d.email || '',
+    enquiryType: 'General',
+    propertyCategory: 'Inspection',
+    propertyType: d.propertyTitle,
+    phase: d.phase,
+    preferredLocation: 'Ikeja, Lagos',
+    propertyId: d.propertyId,
+    propertyRef: '',
+    purpose: 'Site Inspection',
+    source: 'Website',
+    stage: 'New',
+    notes: d.notes || '',
+    createdById: 'public-portal',
+    assignedStaffId: null,
+    createdAt: now,
+    updatedAt: now,
+  };
+  db.leads.unshift(lead);
+
+  const insp: InspectionRecord = {
+    id: genId('ins'),
+    leadId: lead.id,
+    customerId: customer.id,
+    customerName: d.fullName,
+    customerPhone: d.phone,
+    propertyId: d.propertyId,
+    propertyTitle: d.propertyTitle,
+    phase: d.phase,
+    preferredDate: d.preferredDate,
+    preferredTime: d.preferredTime,
+    status: 'Requested', // Never auto-confirmed
+    assignedStaffId: null,
+    outcomeNotes: d.notes ? `Customer note: ${d.notes}` : '',
+    createdAt: now,
+    updatedAt: now,
+  };
+  db.inspections.unshift(insp);
+
+  pushNotification({
+    recipientRole: 'ceo',
+    recipientUserId: null,
+    title: 'New Inspection Request',
+    message: `${d.fullName} requested inspection for ${d.propertyTitle} on ${d.preferredDate}. Pending review.`,
+    category: 'Inspection',
+  });
+  recordSheetsPendingIfEnabled('inspections', insp.id);
+  saveDb();
+
+  res.status(201).json({
+    ok: true,
+    reference: leadRef,
+    status: 'Requested',
+    inspection: insp,
+    message: 'Inspection request submitted. A team member will confirm your slot.',
+  });
+});
+
+const investmentEnquirySchema = z.object({
+  fullName: z.string().trim().min(2).max(120),
+  phone: phoneSchema,
+  email: z.string().trim().email('Valid email required.'),
+  investmentId: z.string().trim().max(60).nullable().optional().default(null),
+  investmentTitle: z.string().trim().min(2).max(160),
+  amount: z.number().min(100000, 'Minimum amount is ₦100,000.').max(50000000000),
+  durationMonths: z.number().int().min(3).max(120),
+  ratePercent: z.number().min(0).max(100),
+  model: z.enum(['compound_annual', 'fixed_return']).default('compound_annual'),
+  paymentPreference: z.string().trim().max(80),
+  objective: z.string().trim().max(180),
+  notes: z.string().trim().max(1200).optional().default(''),
+});
+
+app.post('/api/public/investment-enquiries', (req, res) => {
+  const parsed = investmentEnquirySchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid investment enquiry.' });
+    return;
+  }
+  const d = parsed.data;
+  const db = getDb();
+  const now = new Date().toISOString();
+  const enquiryRef = genRef('INV');
+
+  // Recompute illustrative projection server-side using exact formulas
+  const years = d.durationMonths / 12;
+  const rate = d.ratePercent / 100;
+  const projectedValue =
+    d.model === 'compound_annual'
+      ? Math.round(d.amount * Math.pow(1 + rate, years))
+      : Math.round(d.amount + d.amount * rate);
+
+  const customer = upsertCustomerFromEnquiry({
+    fullName: d.fullName,
+    phone: d.phone,
+    email: d.email,
+    customerType: 'Investor',
+    source: 'Website',
+    createdById: 'public-portal',
+    assignedStaffId: null,
+    notes: d.notes,
+  });
+
+  const lead: LeadRecord = {
+    id: genId('lead'),
+    enquiryRef,
+    customerId: customer.id,
+    customerName: d.fullName,
+    customerPhone: d.phone,
+    customerEmail: d.email,
+    enquiryType: 'Investment',
+    propertyCategory: 'Investment',
+    propertyType: d.investmentTitle,
+    phase: 'Not Sure',
+    preferredLocation: 'Ikeja, Lagos',
+    propertyId: null,
+    propertyRef: '',
+    minBudget: d.amount,
+    maxBudget: d.amount,
+    paymentPreference: d.paymentPreference,
+    purpose: d.objective,
+    source: 'Website',
+    stage: 'New',
+    notes: `${d.notes}\nIllustrative planning amount: ₦${d.amount.toLocaleString('en-NG')} over ${d.durationMonths} months.`.trim(),
+    createdById: 'public-portal',
+    assignedStaffId: null,
+    consentRecordedAt: now,
+    createdAt: now,
+    updatedAt: now,
+  };
+  db.leads.unshift(lead);
+
+  const rec = {
+    id: genId('ive'),
+    enquiryRef,
+    leadId: lead.id,
+    fullName: d.fullName,
+    phone: d.phone,
+    email: d.email,
+    investmentId: d.investmentId,
+    investmentTitle: d.investmentTitle,
+    amount: d.amount,
+    durationMonths: d.durationMonths,
+    paymentPreference: d.paymentPreference,
+    objective: d.objective,
+    notes: d.notes || '',
+    projectedValue,
+    createdAt: now,
+  };
+  db.investmentEnquiries.unshift(rec);
+
+  db.activities.unshift({
+    id: genId('act'),
+    leadId: lead.id,
+    customerId: customer.id,
+    staffId: null,
+    staffName: 'Public Investment Portal',
+    type: 'Lead Created',
+    origin: 'system',
+    summary: `Investment enquiry (${enquiryRef}) submitted for ${d.investmentTitle}.`,
+    createdAt: now,
+  });
+
+  pushNotification({
+    recipientRole: 'ceo',
+    recipientUserId: null,
+    title: 'New Investment Enquiry',
+    message: `${d.fullName} enquired about ${d.investmentTitle} (${enquiryRef}).`,
+    category: 'Enquiry',
+  });
+  recordSheetsPendingIfEnabled('investmentEnquiries', rec.id);
+  saveDb();
+
+  res.status(201).json({
+    ok: true,
+    enquiryRef,
+    projectedValue,
+    message: 'Investment enquiry saved. Our advisory team will contact you.',
+  });
+});
+
+const consultationSchema = z.object({
+  fullName: z.string().trim().min(2).max(120),
+  phone: phoneSchema,
+  email: z.string().trim().email('Valid email required.'),
+  consultationType: z.enum([
+    'Property Purchase',
+    'Land Acquisition',
+    'Investment',
+    'Rental',
+    'Property Information',
+    'General Enquiry',
+  ]),
+  preferredDate: z.string().trim().min(6).max(40),
+  preferredTime: z.string().trim().min(2).max(40),
+  preferredContactMethod: z.enum(['Phone', 'WhatsApp', 'Email', 'In-Person']),
+  topic: z.string().trim().min(2).max(160),
+  message: z.string().trim().max(1200).optional().default(''),
+});
+
+app.post('/api/public/consultations', (req, res) => {
+  const parsed = consultationSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid consultation booking.' });
+    return;
+  }
+  const d = parsed.data;
+  const db = getDb();
+  const now = new Date().toISOString();
+  const bookingRef = genRef('CON');
+
+  const customer = upsertCustomerFromEnquiry({
+    fullName: d.fullName,
+    phone: d.phone,
+    email: d.email,
+    customerType: d.consultationType === 'Investment' ? 'Investor' : 'Individual',
+    source: 'Website',
+    createdById: 'public-portal',
+    assignedStaffId: null,
+  });
+
+  const lead: LeadRecord = {
+    id: genId('lead'),
+    enquiryRef: bookingRef,
+    customerId: customer.id,
+    customerName: d.fullName,
+    customerPhone: d.phone,
+    customerEmail: d.email,
+    enquiryType: 'Consultation',
+    propertyCategory: d.consultationType,
+    propertyType: d.topic,
+    phase: 'Not Sure',
+    preferredLocation: 'Ikeja, Lagos',
+    propertyId: null,
+    propertyRef: '',
+    purpose: d.topic,
+    source: 'Website',
+    stage: 'New',
+    notes: `Preferred slot: ${d.preferredDate} at ${d.preferredTime} (${d.preferredContactMethod}). ${d.message || ''}`.trim(),
+    createdById: 'public-portal',
+    assignedStaffId: null,
+    createdAt: now,
+    updatedAt: now,
+  };
+  db.leads.unshift(lead);
+
+  const rec = {
+    id: genId('con'),
+    bookingRef,
+    leadId: lead.id,
+    fullName: d.fullName,
+    phone: d.phone,
+    email: d.email,
+    consultationType: d.consultationType,
+    preferredDate: d.preferredDate,
+    preferredTime: d.preferredTime,
+    preferredContactMethod: d.preferredContactMethod,
+    topic: d.topic,
+    message: d.message || '',
+    feeMode: db.settings.consultationMode,
+    feeAmount: db.settings.consultationMode === 'Paid' ? db.settings.consultationFee : 0,
+    status: 'Pending Review' as const,
+    createdAt: now,
+  };
+  db.consultations.unshift(rec);
+
+  pushNotification({
+    recipientRole: 'ceo',
+    recipientUserId: null,
+    title: 'New Consultation Booking',
+    message: `${d.fullName} requested a ${d.consultationType} consultation (${bookingRef}).`,
+    category: 'Enquiry',
+  });
+  recordSheetsPendingIfEnabled('consultations', rec.id);
+  saveDb();
+
+  res.status(201).json({
+    ok: true,
+    bookingRef,
+    consultation: rec,
+    message: 'Consultation request received. Status is pending review.',
+  });
+});
+
+// ======================================================
+// AUTHENTICATION ENDPOINTS
+// ======================================================
+
+app.get('/api/auth/bootstrap-status', (_req, res) => {
+  const envConfigured = Boolean(getEnvCeoCredentials());
+  const claimed = hasDbCeo();
+  res.json({
+    envPasscodeConfigured: envConfigured,
+    needsInitialCeoSetup: !envConfigured && !claimed,
+  });
+});
+
+const bootstrapSchema = z.object({
+  fullName: z.string().trim().min(2).max(120),
+  email: z.string().trim().email().max(160),
+  phone: z.string().trim().max(25).optional().default(''),
+  password: z.string().min(8, 'Password must be at least 8 characters.').max(128),
+});
+
+app.post('/api/auth/bootstrap-ceo', (req, res) => {
+  if (getEnvCeoCredentials() || hasDbCeo()) {
+    res.status(409).json({ error: 'CEO account is already configured. Please log in normally.' });
+    return;
+  }
+  const parsed = bootstrapSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid details.' });
+    return;
+  }
+  const db = getDb();
+  const now = new Date().toISOString();
+  const { hash, salt } = hashPassword(parsed.data.password);
+  const ceo = {
+    id: genId('usr'),
+    staffId: 'CEO-001',
+    fullName: parsed.data.fullName,
+    email: parsed.data.email.toLowerCase(),
+    phone: parsed.data.phone || '',
+    role: 'ceo' as const,
+    department: 'Executive Management',
+    jobPosition: 'Chief Executive Officer',
+    status: 'active' as const,
+    employmentStatus: 'Active' as const,
+    dateJoined: now.slice(0, 10),
+    mustChangePassword: false,
+    passwordHash: hash,
+    passwordSalt: salt,
+    createdBy: 'first-run-setup',
+    createdAt: now,
+    updatedAt: now,
+    lastLoginAt: now,
+  };
+  db.profiles.push(ceo);
+  logAudit({
+    actorId: ceo.id,
+    actorName: ceo.fullName,
+    actorRole: 'ceo',
+    action: 'Initial CEO Account Claimed',
+    targetType: 'profile',
+    targetId: ceo.id,
+    details: 'One-time bootstrap route locked permanently after claiming CEO account.',
+  });
+  saveDb();
+
+  const token = signSessionToken({ sub: ceo.id, role: ceo.role, email: ceo.email });
+  res.status(201).json({ token, user: toSafeUser(ceo) });
+});
+
+const loginSchema = z.object({
+  email: z.string().trim().email('Enter a valid email address.'),
+  password: z.string().min(1, 'Password is required.').max(128),
+});
+
+app.post('/api/auth/login', (req, res) => {
+  const parsed = loginSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid credentials.' });
+    return;
+  }
+  const email = parsed.data.email.toLowerCase();
+  const password = parsed.data.password;
+
+  // Check env override first (configured secret always overrides fallback)
+  const envCeo = getEnvCeoCredentials();
+  if (envCeo && email === envCeo.email && safeEqualString(password, envCeo.passcode)) {
+    const user = envCeoVirtualUser(envCeo.email);
+    const token = signSessionToken({ sub: user.id, role: 'ceo', email: user.email, envOverride: true });
+    logAudit({
+      actorId: user.id,
+      actorName: user.fullName,
+      actorRole: 'ceo',
+      action: 'CEO Login (Env Credential)',
+      targetType: 'session',
+      targetId: user.id,
+      details: 'Authenticated via server environment passcode.',
+    });
+    saveDb();
+    res.json({ token, user });
+    return;
+  }
+
+  const db = getDb();
+  const profile = db.profiles.find((p) => p.email.toLowerCase() === email);
+  if (!profile || !verifyPassword(password, profile.passwordSalt, profile.passwordHash)) {
+    res.status(401).json({ error: 'Invalid email or password.' });
+    return;
+  }
+
+  if (profile.status !== 'active') {
+    const label =
+      profile.status === 'suspended'
+        ? 'suspended'
+        : profile.status === 'dismissed'
+          ? 'dismissed and deactivated'
+          : 'inactive';
+    res.status(403).json({
+      error: `Your account is currently ${label}. Please contact the CEO administrator for assistance.`,
+    });
+    return;
+  }
+
+  profile.lastLoginAt = new Date().toISOString();
+  logAudit({
+    actorId: profile.id,
+    actorName: profile.fullName,
+    actorRole: profile.role,
+    action: 'User Login',
+    targetType: 'session',
+    targetId: profile.id,
+    details: `${profile.role.toUpperCase()} portal session started.`,
+  });
+  saveDb();
+
+  const token = signSessionToken({ sub: profile.id, role: profile.role, email: profile.email });
+  res.json({ token, user: toSafeUser(profile) });
+});
+
+const staffLoginSchema = z.object({
+  staffCode: z.string().trim().min(3, 'Enter your Staff Code (e.g. PGE-STAFF-0001).').max(40),
+  password: z.string().min(1, 'Password is required.').max(128),
+});
+
+app.post('/api/auth/staff-login', (req, res) => {
+  const parsed = staffLoginSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid credentials.' });
+    return;
+  }
+  const normalizedCode = parsed.data.staffCode.trim().toUpperCase();
+  const password = parsed.data.password;
+
+  const db = getDb();
+  const profile = db.profiles.find(
+    (p) => (p.staffId || '').trim().toUpperCase() === normalizedCode
+  );
+  if (!profile || !verifyPassword(password, profile.passwordSalt, profile.passwordHash)) {
+    res.status(401).json({ error: 'Invalid Staff Code or password.' });
+    return;
+  }
+
+  if (profile.status !== 'active') {
+    const label =
+      profile.status === 'suspended'
+        ? 'suspended'
+        : profile.status === 'dismissed'
+          ? 'dismissed and deactivated'
+          : 'inactive';
+    res.status(403).json({
+      error: `Your account is currently ${label}. Please contact the CEO administrator for assistance.`,
+    });
+    return;
+  }
+
+  profile.lastLoginAt = new Date().toISOString();
+  logAudit({
+    actorId: profile.id,
+    actorName: profile.fullName,
+    actorRole: profile.role,
+    action: 'Staff Code Login',
+    targetType: 'session',
+    targetId: profile.id,
+    details: `Signed in via Staff Code ${profile.staffId || normalizedCode}.`,
+  });
+  saveDb();
+
+  const token = signSessionToken({ sub: profile.id, role: profile.role, email: profile.email });
+  res.json({ token, user: toSafeUser(profile) });
+});
+
+app.post('/api/auth/forgot-password-request', (req, res) => {
+  const schema = z.object({
+    email: z.string().trim().max(160).optional(),
+    identifier: z.string().trim().max(160).optional(),
+    note: z.string().trim().max(400).optional().default(''),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Enter your work email or Staff Code.' });
+    return;
+  }
+  const raw = (parsed.data.identifier || parsed.data.email || '').trim();
+  if (raw.length < 3) {
+    res.status(400).json({ error: 'Enter your registered email or Staff Code.' });
+    return;
+  }
+  const lower = raw.toLowerCase();
+  const upper = raw.toUpperCase();
+  const db = getDb();
+  const matched = db.profiles.find(
+    (p) => p.email.toLowerCase() === lower || (p.staffId || '').toUpperCase() === upper
+  );
+  if (matched) {
+    pushNotification({
+      recipientRole: 'ceo',
+      recipientUserId: null,
+      title: 'Password Reset Request',
+      message: `${matched.fullName} (${matched.staffId || matched.role.toUpperCase()}) requested a password reset for ${matched.email}.${parsed.data.note ? ` Note: ${parsed.data.note}` : ''}`,
+      category: 'System',
+    });
+    logAudit({
+      actorId: matched.id,
+      actorName: matched.fullName,
+      actorRole: matched.role,
+      action: 'Password Reset Requested',
+      targetType: 'profile',
+      targetId: matched.id,
+      details: `Internal reset request logged for CEO administrator review (no external email sent).`,
+    });
+    saveDb();
+  }
+  // Never reveal whether an account exists and never claim an email was sent
+  res.json({
+    ok: true,
+    message:
+      'If an account matches that email or Staff Code, your password reset request has been logged internally for the CEO administrator to issue temporary credentials.',
+  });
+});
+
+app.get('/api/auth/me', requireAuth, (req, res) => {
+  res.json({ user: req.authUser });
+});
+
+app.post('/api/auth/change-password', requireAuth, (req, res) => {
+  const schema = z.object({
+    currentPassword: z.string().min(1),
+    newPassword: z.string().min(8, 'New password must be at least 8 characters.').max(128),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid password input.' });
+    return;
+  }
+  const user = req.authUser!;
+  if (user.id === 'ceo-env-primary') {
+    res.status(400).json({ error: 'Update CEO_ADMIN_PASSCODE in environment secrets to change this passcode.' });
+    return;
+  }
+  const db = getDb();
+  const profile = db.profiles.find((p) => p.id === user.id);
+  if (!profile || !verifyPassword(parsed.data.currentPassword, profile.passwordSalt, profile.passwordHash)) {
+    res.status(400).json({ error: 'Current password is incorrect.' });
+    return;
+  }
+  const { hash, salt } = hashPassword(parsed.data.newPassword);
+  profile.passwordHash = hash;
+  profile.passwordSalt = salt;
+  profile.mustChangePassword = false;
+  profile.updatedAt = new Date().toISOString();
+  logAudit({
+    actorId: user.id,
+    actorName: user.fullName,
+    actorRole: user.role,
+    action: 'Password Changed',
+    targetType: 'profile',
+    targetId: user.id,
+    details: 'User updated account password.',
+  });
+  saveDb();
+  res.json({ ok: true, user: toSafeUser(profile) });
+});
+
+// ======================================================
+// WORKSPACE BOOTSTRAP (ROLE-SCOPED SERVER-SIDE ACCESS)
+// ======================================================
+
+app.get('/api/workspace/bootstrap', requireAuth, (req, res) => {
+  const db = getDb();
+  const user = req.authUser!;
+
+  if (user.role === 'ceo') {
+    res.json({
+      user,
+      properties: db.properties,
+      leads: db.leads,
+      followUpReports: db.followUpReports,
+      reportReviews: db.reportReviews,
+      customers: db.customers,
+      activities: db.activities,
+      tasks: db.tasks,
+      inspections: db.inspections,
+      assignments: db.assignments,
+      paymentPlans: db.paymentPlans,
+      sales: db.sales,
+      payments: db.payments,
+      investments: db.investments,
+      investmentEnquiries: db.investmentEnquiries,
+      consultations: db.consultations,
+      notifications: db.notifications.filter((n) => n.recipientRole === 'ceo' || n.recipientUserId === user.id),
+      staff: db.profiles.map(toSafeUser),
+      auditEvents: db.auditEvents,
+      settings: db.settings,
+      sheetsConfig: db.sheetsConfig,
+      sheetsSyncLogs: db.sheetsSyncLogs,
+      sheetsEnvConfigured: Boolean(process.env.GOOGLE_SERVICE_ACCOUNT_JSON?.trim()),
+    });
+    return;
+  }
+
+  // Staff strict scoping: only records they created or are assigned to
+  const myLeads = db.leads.filter((l) => l.createdById === user.id || l.assignedStaffId === user.id);
+  const myLeadIds = new Set(myLeads.map((l) => l.id));
+  const myCustomerIds = new Set(myLeads.map((l) => l.customerId));
+  const myCustomers = db.customers.filter(
+    (c) => c.createdById === user.id || c.assignedStaffId === user.id || myCustomerIds.has(c.id)
+  );
+  const myReports = db.followUpReports.filter((r) => r.staffUserId === user.id && !r.deletedAt);
+  const myReportIds = new Set(myReports.map((r) => r.id));
+  const myReportReviews = db.reportReviews.filter((rv) => myReportIds.has(rv.reportId));
+  const myTasks = db.tasks.filter((t) => t.assignedStaffId === user.id || t.createdById === user.id);
+  const myInspections = db.inspections.filter(
+    (i) => i.assignedStaffId === user.id || (i.leadId && myLeadIds.has(i.leadId))
+  );
+  const myActivities = db.activities.filter(
+    (a) => a.staffId === user.id || (a.leadId && myLeadIds.has(a.leadId))
+  );
+  const myPayments = db.payments.filter((p) => p.recordedById === user.id);
+  const myNotifications = db.notifications.filter((n) => n.recipientUserId === user.id);
+
+  res.json({
+    user,
+    properties: db.properties.filter((p) => p.availability !== 'Archived' && p.availability !== 'Draft'),
+    leads: myLeads,
+    followUpReports: myReports,
+    reportReviews: myReportReviews,
+    customers: myCustomers,
+    activities: myActivities,
+    tasks: myTasks,
+    inspections: myInspections,
+    assignments: db.assignments.filter((a) => myLeadIds.has(a.leadId)),
+    paymentPlans: db.paymentPlans,
+    sales: db.sales.filter((s) => s.recordedById === user.id),
+    payments: myPayments,
+    investments: db.investments,
+    investmentEnquiries: [],
+    consultations: [],
+    notifications: myNotifications,
+    staff: [user],
+    auditEvents: [],
+    settings: db.settings,
+  });
+});
+
+// ======================================================
+// STAFF & CEO CRM ENDPOINTS
+// ======================================================
+
+const createLeadSchema = z.object({
+  fullName: z.string().trim().min(2).max(120),
+  phone: phoneSchema,
+  email: z.string().trim().email().or(z.literal('')).optional().default(''),
+  address: z.string().trim().max(240).optional().default(''),
+  customerType: z.enum(['Individual', 'Company', 'Investor']).default('Individual'),
+  enquiryType: z.enum(['Purchase', 'Land', 'Rental', 'Investment', 'Consultation', 'General']).default('Land'),
+  propertyCategory: z.string().trim().max(60),
+  propertyType: z.string().trim().max(80).optional().default(''),
+  phase: z.enum(['Phase 1', 'Phase 2', 'Phase 3', 'Other', 'Not Sure']).default('Not Sure'),
+  preferredLocation: z.string().trim().max(160).optional().default('Ikeja, Lagos'),
+  propertyId: z.string().trim().max(60).nullable().optional().default(null),
+  propertyRef: z.string().trim().max(60).optional().default(''),
+  plotSize: z.string().trim().max(60).optional().default(''),
+  minBudget: z.number().min(0).nullable().optional().default(null),
+  maxBudget: z.number().min(0).nullable().optional().default(null),
+  paymentPreference: z.string().trim().max(80).optional().default('Not Sure'),
+  instalmentDetails: z
+    .object({
+      initialDeposit: z.number().min(0).optional(),
+      durationMonths: z.number().int().min(1).max(120).optional(),
+      frequency: z.enum(['Monthly', 'Quarterly', 'Other']).optional(),
+      additionalInfo: z.string().trim().max(400).optional(),
+    })
+    .optional(),
+  purpose: z.string().trim().max(160).optional().default(''),
+  source: z
+    .enum(['Website', 'Facebook', 'Instagram', 'Google', 'Referral', 'WhatsApp', 'Walk-in', 'Other'])
+    .default('Walk-in'),
+  followUpDate: z.string().trim().max(40).optional().default(''),
+  assignedStaffId: z.string().trim().max(60).nullable().optional().default(null),
+  notes: z.string().trim().max(1500).optional().default(''),
+});
+
+app.post('/api/leads', requireAuth, (req, res) => {
+  const parsed = createLeadSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid lead input.' });
+    return;
+  }
+  const user = req.authUser!;
+  const d = parsed.data;
+  const db = getDb();
+  const now = new Date().toISOString();
+
+  // Only CEO can assign a lead to another staff member on creation
+  const assignee = user.role === 'ceo' ? (d.assignedStaffId || null) : user.id;
+
+  const customer = upsertCustomerFromEnquiry({
+    fullName: d.fullName,
+    phone: d.phone,
+    email: d.email || '',
+    address: d.address,
+    customerType: d.customerType,
+    source: d.source,
+    propertyId: d.propertyId,
+    createdById: user.id,
+    assignedStaffId: assignee,
+    notes: d.notes,
+  });
+
+  const lead: LeadRecord = {
+    id: genId('lead'),
+    enquiryRef: genRef('CRM'),
+    customerId: customer.id,
+    customerName: d.fullName,
+    customerPhone: d.phone,
+    customerEmail: d.email || '',
+    enquiryType: d.enquiryType,
+    propertyCategory: d.propertyCategory,
+    propertyType: d.propertyType || d.propertyCategory,
+    phase: d.phase,
+    preferredLocation: d.preferredLocation || 'Ikeja, Lagos',
+    propertyId: d.propertyId,
+    propertyRef: d.propertyRef || '',
+    plotSize: d.plotSize || '',
+    minBudget: d.minBudget,
+    maxBudget: d.maxBudget,
+    paymentPreference: d.paymentPreference,
+    instalmentDetails: d.instalmentDetails,
+    purpose: d.purpose || '',
+    source: d.source,
+    stage: 'New',
+    notes: d.notes || '',
+    createdById: user.id,
+    assignedStaffId: assignee,
+    followUpDate: d.followUpDate || '',
+    createdAt: now,
+    updatedAt: now,
+  };
+  db.leads.unshift(lead);
+
+  db.activities.unshift({
+    id: genId('act'),
+    leadId: lead.id,
+    customerId: customer.id,
+    staffId: user.id,
+    staffName: user.fullName,
+    type: 'Lead Created',
+    origin: 'system',
+    summary: `Lead ${lead.enquiryRef} created by ${user.fullName} (${user.role}).`,
+    createdAt: now,
+  });
+
+  if (d.followUpDate) {
+    db.tasks.unshift({
+      id: genId('tsk'),
+      title: `Follow up with ${d.fullName}`,
+      leadId: lead.id,
+      customerId: customer.id,
+      assignedStaffId: assignee,
+      dueDate: d.followUpDate,
+      dueTime: '10:00',
+      priority: 'Normal',
+      status: 'Open',
+      notes: d.notes || '',
+      createdById: user.id,
+      createdAt: now,
+    });
+  }
+
+  pushNotification({
+    recipientRole: 'ceo',
+    recipientUserId: null,
+    title: user.role === 'staff' ? 'New Staff-Created Lead' : 'New Lead Created',
+    message: `${user.fullName} logged ${d.fullName} (${lead.enquiryRef}).`,
+    category: 'Lead',
+  });
+  if (assignee && assignee !== user.id) {
+    pushNotification({
+      recipientRole: 'staff',
+      recipientUserId: assignee,
+      title: 'Lead Assigned to You',
+      message: `${d.fullName} (${lead.enquiryRef}) was assigned to you.`,
+      category: 'Assignment',
+    });
+  }
+  recordSheetsPendingIfEnabled('staffLeads', lead.id);
+  saveDb();
+
+  res.status(201).json({ lead, customer });
+});
+
+app.patch('/api/leads/:id', requireAuth, (req, res) => {
+  const db = getDb();
+  const user = req.authUser!;
+  const lead = db.leads.find((l) => l.id === req.params.id);
+  if (!lead) {
+    res.status(404).json({ error: 'Lead not found.' });
+    return;
+  }
+  if (user.role === 'staff' && lead.createdById !== user.id && lead.assignedStaffId !== user.id) {
+    res.status(403).json({ error: 'You do not have access to modify this lead.' });
+    return;
+  }
+
+  const schema = z.object({
+    stage: z.enum(['New', 'Contacted', 'Inspection', 'Negotiation', 'Converted', 'Lost']).optional(),
+    notes: z.string().trim().max(2000).optional(),
+    followUpDate: z.string().trim().max(40).optional(),
+    paymentPreference: z.string().trim().max(80).optional(),
+    phase: z.enum(['Phase 1', 'Phase 2', 'Phase 3', 'Other', 'Not Sure']).optional(),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid lead update.' });
+    return;
+  }
+
+  const previousStage = lead.stage;
+  if (parsed.data.stage) lead.stage = parsed.data.stage;
+  if (parsed.data.notes !== undefined) lead.notes = parsed.data.notes;
+  if (parsed.data.followUpDate !== undefined) lead.followUpDate = parsed.data.followUpDate;
+  if (parsed.data.paymentPreference !== undefined) lead.paymentPreference = parsed.data.paymentPreference;
+  if (parsed.data.phase !== undefined) lead.phase = parsed.data.phase;
+  lead.updatedAt = new Date().toISOString();
+
+  if (parsed.data.stage && parsed.data.stage !== previousStage) {
+    db.activities.unshift({
+      id: genId('act'),
+      leadId: lead.id,
+      customerId: lead.customerId,
+      staffId: user.id,
+      staffName: user.fullName,
+      type: 'Lead Status Updated',
+      origin: 'system',
+      summary: `Stage changed from ${previousStage} to ${parsed.data.stage}.`,
+      createdAt: lead.updatedAt,
+    });
+  }
+  saveDb();
+  res.json({ lead });
+});
+
+app.post('/api/leads/:id/activities', requireAuth, (req, res) => {
+  const db = getDb();
+  const user = req.authUser!;
+  const lead = db.leads.find((l) => l.id === req.params.id);
+  if (!lead) {
+    res.status(404).json({ error: 'Lead not found.' });
+    return;
+  }
+  if (user.role === 'staff' && lead.createdById !== user.id && lead.assignedStaffId !== user.id) {
+    res.status(403).json({ error: 'Access denied to this lead.' });
+    return;
+  }
+  const schema = z.object({
+    type: z.enum([
+      'Customer Called — Manually Recorded',
+      'Meeting Recorded',
+      'Follow-up Created',
+      'Note Added',
+    ]),
+    summary: z.string().trim().min(2).max(1000),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid activity.' });
+    return;
+  }
+
+  const activity: ActivityRecord = {
+    id: genId('act'),
+    leadId: lead.id,
+    customerId: lead.customerId,
+    staffId: user.id,
+    staffName: user.fullName,
+    type: parsed.data.type,
+    origin: 'manual', // Explicitly flagged manual entry — never misrepresented as system-verified
+    summary: parsed.data.summary,
+    createdAt: new Date().toISOString(),
+  };
+  db.activities.unshift(activity);
+  saveDb();
+  res.status(201).json({ activity });
+});
+
+app.post('/api/tasks', requireAuth, (req, res) => {
+  const schema = z.object({
+    title: z.string().trim().min(2).max(160),
+    leadId: z.string().trim().max(60).nullable().optional().default(null),
+    dueDate: z.string().trim().min(6).max(40),
+    dueTime: z.string().trim().max(20).optional().default('10:00'),
+    priority: z.enum(['Low', 'Normal', 'High']).default('Normal'),
+    notes: z.string().trim().max(800).optional().default(''),
+    assignedStaffId: z.string().trim().max(60).nullable().optional().default(null),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid task.' });
+    return;
+  }
+  const user = req.authUser!;
+  const db = getDb();
+  const lead = parsed.data.leadId ? db.leads.find((l) => l.id === parsed.data.leadId) : null;
+  if (lead && user.role === 'staff' && lead.createdById !== user.id && lead.assignedStaffId !== user.id) {
+    res.status(403).json({ error: 'Cannot create task on unrelated lead.' });
+    return;
+  }
+
+  const task = {
+    id: genId('tsk'),
+    title: parsed.data.title,
+    leadId: parsed.data.leadId,
+    customerId: lead?.customerId ?? null,
+    assignedStaffId: user.role === 'ceo' ? (parsed.data.assignedStaffId || user.id) : user.id,
+    dueDate: parsed.data.dueDate,
+    dueTime: parsed.data.dueTime,
+    priority: parsed.data.priority,
+    status: 'Open' as const,
+    notes: parsed.data.notes,
+    createdById: user.id,
+    createdAt: new Date().toISOString(),
+  };
+  db.tasks.unshift(task);
+  db.activities.unshift({
+    id: genId('act'),
+    leadId: task.leadId,
+    customerId: task.customerId,
+    staffId: user.id,
+    staffName: user.fullName,
+    type: 'Follow-up Created',
+    origin: 'system',
+    summary: `Task scheduled: "${task.title}" due ${task.dueDate}.`,
+    createdAt: task.createdAt,
+  });
+  saveDb();
+  res.status(201).json({ task });
+});
+
+app.patch('/api/tasks/:id', requireAuth, (req, res) => {
+  const db = getDb();
+  const user = req.authUser!;
+  const task = db.tasks.find((t) => t.id === req.params.id);
+  if (!task) {
+    res.status(404).json({ error: 'Task not found.' });
+    return;
+  }
+  if (user.role === 'staff' && task.assignedStaffId !== user.id && task.createdById !== user.id) {
+    res.status(403).json({ error: 'Access denied.' });
+    return;
+  }
+  const status = req.body.status === 'Completed' ? 'Completed' : 'Open';
+  task.status = status;
+  task.completedAt = status === 'Completed' ? new Date().toISOString() : undefined;
+
+  if (status === 'Completed') {
+    db.activities.unshift({
+      id: genId('act'),
+      leadId: task.leadId,
+      customerId: task.customerId,
+      staffId: user.id,
+      staffName: user.fullName,
+      type: 'Follow-up Completed',
+      origin: 'system',
+      summary: `Completed task: "${task.title}".`,
+      createdAt: new Date().toISOString(),
+    });
+  }
+  saveDb();
+  res.json({ task });
+});
+
+app.patch('/api/inspections/:id', requireAuth, (req, res) => {
+  const db = getDb();
+  const user = req.authUser!;
+  const insp = db.inspections.find((i) => i.id === req.params.id);
+  if (!insp) {
+    res.status(404).json({ error: 'Inspection not found.' });
+    return;
+  }
+  if (user.role === 'staff' && insp.assignedStaffId !== user.id) {
+    res.status(403).json({ error: 'Only assigned staff or CEO can update this inspection.' });
+    return;
+  }
+  const schema = z.object({
+    status: z.enum(['Requested', 'Scheduled', 'Completed', 'Rescheduled', 'Cancelled']).optional(),
+    outcomeNotes: z.string().trim().max(1000).optional(),
+    assignedStaffId: z.string().trim().max(60).nullable().optional(),
+    preferredDate: z.string().trim().max(40).optional(),
+    preferredTime: z.string().trim().max(40).optional(),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid inspection update.' });
+    return;
+  }
+  if (parsed.data.status) insp.status = parsed.data.status;
+  if (parsed.data.outcomeNotes !== undefined) insp.outcomeNotes = parsed.data.outcomeNotes;
+  if (parsed.data.preferredDate) insp.preferredDate = parsed.data.preferredDate;
+  if (parsed.data.preferredTime) insp.preferredTime = parsed.data.preferredTime;
+  if (user.role === 'ceo' && parsed.data.assignedStaffId !== undefined) {
+    insp.assignedStaffId = parsed.data.assignedStaffId;
+    if (insp.assignedStaffId) {
+      pushNotification({
+        recipientRole: 'staff',
+        recipientUserId: insp.assignedStaffId,
+        title: 'Inspection Assigned',
+        message: `You were assigned inspection for ${insp.customerName} (${insp.preferredDate}).`,
+        category: 'Inspection',
+      });
+    }
+  }
+  insp.updatedAt = new Date().toISOString();
+
+  if (parsed.data.status === 'Scheduled' || parsed.data.status === 'Completed') {
+    db.activities.unshift({
+      id: genId('act'),
+      leadId: insp.leadId,
+      customerId: insp.customerId,
+      staffId: user.id,
+      staffName: user.fullName,
+      type: parsed.data.status === 'Completed' ? 'Inspection Completed' : 'Inspection Scheduled',
+      origin: 'system',
+      summary: `Inspection for ${insp.customerName} (${insp.propertyTitle}) marked ${parsed.data.status}.`,
+      createdAt: insp.updatedAt,
+    });
+  }
+  saveDb();
+  res.json({ inspection: insp });
+});
+
+app.post('/api/payments', requireAuth, (req, res) => {
+  const schema = z.object({
+    customerName: z.string().trim().min(2).max(120),
+    customerId: z.string().trim().max(60).optional().default(''),
+    propertyId: z.string().trim().max(60).nullable().optional().default(null),
+    propertyTitle: z.string().trim().min(2).max(160),
+    propertyRef: z.string().trim().max(60).optional().default(''),
+    phase: z.enum(['Phase 1', 'Phase 2', 'Phase 3', 'Other', 'Not Sure']).default('Phase 1'),
+    purchaseType: z.string().trim().max(60).default('Instalment'),
+    propertyPrice: z.number().min(0),
+    initialDeposit: z.number().min(0),
+    amountPaid: z.number().min(0),
+    paymentPlan: z.string().trim().max(80).default('Manual Record'),
+    paymentFrequency: z.string().trim().max(40).default('Monthly'),
+    dueDate: z.string().trim().max(40).optional().default(''),
+    paymentDate: z.string().trim().max(40),
+    receiptRef: z.string().trim().max(80).optional().default(''),
+    notes: z.string().trim().max(800).optional().default(''),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid payment record.' });
+    return;
+  }
+  const d = parsed.data;
+  const user = req.authUser!;
+  const db = getDb();
+  const now = new Date().toISOString();
+  const outstandingBalance = Math.max(0, d.propertyPrice - d.amountPaid);
+
+  const payment = {
+    id: genId('pay'),
+    paymentRef: genRef('PAY'),
+    saleId: null,
+    customerId: d.customerId || genId('cus'),
+    customerName: d.customerName,
+    propertyId: d.propertyId,
+    propertyTitle: d.propertyTitle,
+    propertyRef: d.propertyRef,
+    phase: d.phase,
+    purchaseType: d.purchaseType,
+    propertyPrice: d.propertyPrice,
+    initialDeposit: d.initialDeposit,
+    outstandingBalance,
+    paymentPlan: d.paymentPlan,
+    paymentFrequency: d.paymentFrequency,
+    dueDate: d.dueDate || d.paymentDate,
+    amountPaid: d.amountPaid,
+    status: outstandingBalance === 0 && d.amountPaid > 0 ? ('Paid' as const) : d.amountPaid > 0 ? ('Partially Paid' as const) : ('Pending' as const),
+    verificationStatus: 'unverified' as const, // Never auto-verified!
+    recordedById: user.id,
+    paymentDate: d.paymentDate,
+    receiptRef: d.receiptRef,
+    notes: d.notes,
+    createdAt: now,
+  };
+  db.payments.unshift(payment);
+
+  db.activities.unshift({
+    id: genId('act'),
+    leadId: null,
+    customerId: payment.customerId,
+    staffId: user.id,
+    staffName: user.fullName,
+    type: 'Payment Recorded',
+    origin: 'manual',
+    summary: `Payment ${payment.paymentRef} (₦${d.amountPaid.toLocaleString('en-NG')}) recorded for ${d.customerName} — pending CEO verification.`,
+    createdAt: now,
+  });
+
+  pushNotification({
+    recipientRole: 'ceo',
+    recipientUserId: null,
+    title: 'Payment Pending Verification',
+    message: `${user.fullName} recorded ${payment.paymentRef} for ${d.customerName}. Verification required.`,
+    category: 'Payment',
+  });
+  logAudit({
+    actorId: user.id,
+    actorName: user.fullName,
+    actorRole: user.role,
+    action: 'Payment Recorded (Unverified)',
+    targetType: 'payment',
+    targetId: payment.id,
+    details: `${payment.paymentRef}: ₦${d.amountPaid.toLocaleString('en-NG')}`,
+  });
+  saveDb();
+  res.status(201).json({ payment });
+});
+
+app.post('/api/notifications/:id/read', requireAuth, (req, res) => {
+  const db = getDb();
+  const user = req.authUser!;
+  const note = db.notifications.find((n) => n.id === req.params.id);
+  if (note && !note.readByUserIds.includes(user.id)) {
+    note.readByUserIds.push(user.id);
+    saveDb();
+  }
+  res.json({ ok: true });
+});
+
+// ======================================================
+// FOLLOW-UP & ADDITIONAL REPORT ENDPOINTS
+// ======================================================
+
+const reportAttachmentInputSchema = z
+  .object({
+    originalName: z.string().trim().min(1).max(160),
+    mimeType: z.string().trim().min(3).max(120),
+    base64Data: z.string().min(1).max(7_500_000),
+  })
+  .nullable()
+  .optional();
+
+const reportPayloadSchema = z.object({
+  leadId: z.string().trim().min(1, 'Lead reference is required.').max(80),
+  reportType: z.enum(['follow_up', 'additional']).default('follow_up'),
+  contacted: z.enum(['Yes', 'No']).default('Yes'),
+  contactMethod: z.enum(['Phone Call', 'WhatsApp', 'Email', 'Physical Meeting', 'SMS', 'Other']).default('Phone Call'),
+  lastContactedDate: z.string().trim().min(6, 'Contact date is required.').max(40),
+  lastContactedTime: z.string().trim().max(20).optional().default('09:00'),
+  customerResponsiveness: z
+    .enum(['Very Responsive', 'Responsive', 'Not Responsive', 'Yet to Respond'])
+    .default('Responsive'),
+  genuineInterest: z.enum(['Yes', 'No', 'Undecided']).default('Undecided'),
+  interestLevel: z
+    .enum(['High Interest', 'Moderate Interest', 'Low Interest', 'Not Interested'])
+    .default('Moderate Interest'),
+  decisionStage: z
+    .enum([
+      'Initial Enquiry',
+      'Information Requested',
+      'Considering Purchase',
+      'Ready for Inspection',
+      'Negotiation',
+      'Payment Discussion',
+      'Purchase Completed',
+      'Not Proceeding',
+    ])
+    .default('Initial Enquiry'),
+  inspectionRequested: z.enum(['Yes', 'No']).default('No'),
+  expectedToVisit: z.enum(['Yes', 'No', 'Not Yet Confirmed']).default('Not Yet Confirmed'),
+  expectedVisitDate: z.string().trim().max(40).optional().default(''),
+  paymentTimeline: z
+    .enum(['Immediately', 'Within 7 Days', 'Within 30 Days', 'Within 3 Months', 'Later', 'Not Specified'])
+    .default('Not Specified'),
+  discussionSummary: z.string().trim().min(5, 'Please provide a clear discussion summary.').max(2500),
+  customerResponse: z.string().trim().min(2, 'Please record the customer response.').max(2000),
+  nextAction: z
+    .enum([
+      'Call Again',
+      'Send Property Details',
+      'Schedule Inspection',
+      'Arrange Meeting',
+      'Follow Up on Payment',
+      'Await Customer Response',
+      'Other',
+    ])
+    .default('Call Again'),
+  nextFollowUpDate: z.string().trim().max(40).optional().default(''),
+  nextFollowUpTime: z.string().trim().max(20).optional().default(''),
+  additionalRemarks: z.string().trim().max(1500).optional().default(''),
+  attachment: reportAttachmentInputSchema,
+  removeAttachment: z.boolean().optional().default(false),
+});
+
+app.post('/api/reports', requireAuth, (req, res) => {
+  const parsed = reportPayloadSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Please review required report fields.' });
+    return;
+  }
+  const db = getDb();
+  const user = req.authUser!;
+  const d = parsed.data;
+  const lead = db.leads.find((l) => l.id === d.leadId);
+  if (!lead) {
+    res.status(404).json({ error: 'Referenced lead was not found.' });
+    return;
+  }
+  if (user.role === 'staff' && lead.createdById !== user.id && lead.assignedStaffId !== user.id) {
+    res.status(403).json({ error: 'You can only submit reports for your own or assigned leads.' });
+    return;
+  }
+
+  let savedAttachment: ReportAttachmentMeta | null = null;
+  if (d.attachment) {
+    const uploadRes = saveReportAttachment(d.attachment);
+    if (!uploadRes.ok) {
+      res.status(400).json({ error: uploadRes.error });
+      return;
+    }
+    savedAttachment = uploadRes.meta;
+  }
+
+  const now = new Date().toISOString();
+  const report: FollowUpReportRecord = {
+    id: genId('rpt'),
+    reportRef: genRef(d.reportType === 'additional' ? 'ADR' : 'FUR'),
+    leadId: lead.id,
+    leadRef: lead.enquiryRef,
+    customerId: lead.customerId,
+    customerName: lead.customerName,
+    customerPhone: lead.customerPhone,
+    interestedProperty: lead.propertyRef
+      ? `${lead.propertyType || lead.propertyCategory} (${lead.propertyRef})`
+      : `${lead.propertyType || lead.propertyCategory} — ${lead.phase}`,
+    staffUserId: user.id,
+    staffName: user.fullName,
+    staffCode: user.staffId || (user.role === 'ceo' ? 'CEO-001' : user.id.slice(0, 8).toUpperCase()),
+    reportType: d.reportType,
+    contacted: d.contacted,
+    contactMethod: d.contactMethod,
+    lastContactedDate: d.lastContactedDate,
+    lastContactedTime: d.lastContactedTime || '09:00',
+    customerResponsiveness: d.customerResponsiveness,
+    genuineInterest: d.genuineInterest,
+    interestLevel: d.interestLevel,
+    decisionStage: d.decisionStage,
+    inspectionRequested: d.inspectionRequested,
+    expectedToVisit: d.expectedToVisit,
+    expectedVisitDate: d.expectedVisitDate || '',
+    paymentTimeline: d.paymentTimeline,
+    discussionSummary: d.discussionSummary,
+    customerResponse: d.customerResponse,
+    nextAction: d.nextAction,
+    nextFollowUpDate: d.nextFollowUpDate || '',
+    nextFollowUpTime: d.nextFollowUpTime || '',
+    additionalRemarks: d.additionalRemarks || '',
+    attachment: savedAttachment,
+    reviewStatus: 'Pending CEO Review', // Always pending until CEO explicitly reviews
+    reviewedById: null,
+    reviewedByName: null,
+    reviewedAt: null,
+    reviewComment: null,
+    createdAt: now,
+    updatedAt: now,
+    deletedAt: null,
+    deletedById: null,
+    deletedByName: null,
+  };
+
+  db.followUpReports.unshift(report);
+  lead.updatedAt = now;
+  if (d.nextFollowUpDate) {
+    lead.followUpDate = d.nextFollowUpDate;
+  }
+
+  db.activities.unshift({
+    id: genId('act'),
+    leadId: lead.id,
+    customerId: lead.customerId,
+    staffId: user.id,
+    staffName: user.fullName,
+    type: d.reportType === 'additional' ? 'Follow-up Created' : 'Note Added',
+    origin: 'manual', // Staff-recorded report — never claimed as system-verified call
+    summary: `${d.reportType === 'additional' ? 'Additional report' : 'Follow-up report'} ${report.reportRef} submitted (staff-recorded ${d.contactMethod} update) — pending CEO review.`,
+    createdAt: now,
+  });
+
+  if (user.role === 'staff') {
+    pushNotification({
+      recipientRole: 'ceo',
+      recipientUserId: null,
+      title: d.reportType === 'additional' ? 'New Additional Report Submitted' : 'New Follow-up Report Submitted',
+      message: `${user.fullName} submitted ${report.reportRef} for ${lead.customerName} (${lead.enquiryRef}). Pending review.`,
+      category: 'Lead',
+    });
+  }
+
+  logAudit({
+    actorId: user.id,
+    actorName: user.fullName,
+    actorRole: user.role,
+    action: d.reportType === 'additional' ? 'Additional Report Submitted' : 'Follow-up Report Submitted',
+    targetType: 'followUpReport',
+    targetId: report.id,
+    details: `${report.reportRef} for lead ${lead.enquiryRef} (${lead.customerName}). Status: Pending CEO Review.`,
+  });
+
+  saveDb();
+  res.status(201).json({ report });
+});
+
+app.patch('/api/reports/:id', requireAuth, (req, res) => {
+  const db = getDb();
+  const user = req.authUser!;
+  const report = db.followUpReports.find((r) => r.id === req.params.id);
+  if (!report || report.deletedAt) {
+    res.status(404).json({ error: 'Report not found or has been deleted.' });
+    return;
+  }
+  if (user.role === 'staff') {
+    if (report.staffUserId !== user.id) {
+      res.status(403).json({ error: 'You can only edit your own submitted reports.' });
+      return;
+    }
+    if (report.reviewStatus !== 'Pending CEO Review' && report.reviewStatus !== 'Requires Revision') {
+      res.status(403).json({ error: 'Confirmed or retained reports cannot be edited by staff.' });
+      return;
+    }
+  }
+
+  const parsed = reportPayloadSchema.partial().safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid report update.' });
+    return;
+  }
+
+  const d = parsed.data;
+  if (d.attachment) {
+    const uploadRes = saveReportAttachment(d.attachment);
+    if (!uploadRes.ok) {
+      res.status(400).json({ error: uploadRes.error });
+      return;
+    }
+    if (report.attachment) deleteStoredAttachmentFile(report.attachment);
+    report.attachment = uploadRes.meta;
+  } else if (d.removeAttachment && report.attachment) {
+    deleteStoredAttachmentFile(report.attachment);
+    report.attachment = null;
+  }
+
+  if (d.contacted !== undefined) report.contacted = d.contacted;
+  if (d.contactMethod !== undefined) report.contactMethod = d.contactMethod;
+  if (d.lastContactedDate !== undefined) report.lastContactedDate = d.lastContactedDate;
+  if (d.lastContactedTime !== undefined) report.lastContactedTime = d.lastContactedTime;
+  if (d.customerResponsiveness !== undefined) report.customerResponsiveness = d.customerResponsiveness;
+  if (d.genuineInterest !== undefined) report.genuineInterest = d.genuineInterest;
+  if (d.interestLevel !== undefined) report.interestLevel = d.interestLevel;
+  if (d.decisionStage !== undefined) report.decisionStage = d.decisionStage;
+  if (d.inspectionRequested !== undefined) report.inspectionRequested = d.inspectionRequested;
+  if (d.expectedToVisit !== undefined) report.expectedToVisit = d.expectedToVisit;
+  if (d.expectedVisitDate !== undefined) report.expectedVisitDate = d.expectedVisitDate;
+  if (d.paymentTimeline !== undefined) report.paymentTimeline = d.paymentTimeline;
+  if (d.discussionSummary !== undefined) report.discussionSummary = d.discussionSummary;
+  if (d.customerResponse !== undefined) report.customerResponse = d.customerResponse;
+  if (d.nextAction !== undefined) report.nextAction = d.nextAction;
+  if (d.nextFollowUpDate !== undefined) report.nextFollowUpDate = d.nextFollowUpDate;
+  if (d.nextFollowUpTime !== undefined) report.nextFollowUpTime = d.nextFollowUpTime;
+  if (d.additionalRemarks !== undefined) report.additionalRemarks = d.additionalRemarks;
+
+  const now = new Date().toISOString();
+  const wasRevision = report.reviewStatus === 'Requires Revision';
+  report.reviewStatus = 'Pending CEO Review';
+  report.updatedAt = now;
+
+  db.reportReviews.unshift({
+    id: genId('rv'),
+    reportId: report.id,
+    reviewerUserId: user.id,
+    reviewerName: user.fullName,
+    reviewAction: 'resubmit',
+    reviewComment: wasRevision ? 'Revised and resubmitted by staff for CEO review.' : 'Updated by owner prior to CEO review.',
+    createdAt: now,
+  });
+
+  if (user.role === 'staff') {
+    pushNotification({
+      recipientRole: 'ceo',
+      recipientUserId: null,
+      title: wasRevision ? 'Revised Report Resubmitted' : 'Report Updated Pending Review',
+      message: `${user.fullName} updated ${report.reportRef} for ${report.customerName}. Ready for review.`,
+      category: 'Lead',
+    });
+  }
+
+  logAudit({
+    actorId: user.id,
+    actorName: user.fullName,
+    actorRole: user.role,
+    action: wasRevision ? 'Report Resubmitted' : 'Report Updated',
+    targetType: 'followUpReport',
+    targetId: report.id,
+    details: `${report.reportRef} updated and set to Pending CEO Review.`,
+  });
+
+  saveDb();
+  res.json({ report });
+});
+
+app.delete('/api/reports/:id', requireAuth, (req, res) => {
+  const db = getDb();
+  const user = req.authUser!;
+  const report = db.followUpReports.find((r) => r.id === req.params.id);
+  if (!report || report.deletedAt) {
+    res.status(404).json({ error: 'Report not found or already deleted.' });
+    return;
+  }
+
+  if (user.role === 'staff') {
+    if (report.staffUserId !== user.id) {
+      res.status(403).json({ error: 'You can only delete your own pending reports.' });
+      return;
+    }
+    if (report.reviewStatus === 'Confirmed by CEO' || report.reviewStatus === 'Retained') {
+      res.status(403).json({ error: 'Confirmed or retained reports are locked and cannot be deleted by staff.' });
+      return;
+    }
+  }
+
+  const now = new Date().toISOString();
+  const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 400) : '';
+  report.deletedAt = now;
+  report.deletedById = user.id;
+  report.deletedByName = user.fullName;
+  report.reviewStatus = 'Deleted';
+  report.updatedAt = now;
+
+  db.reportReviews.unshift({
+    id: genId('rv'),
+    reportId: report.id,
+    reviewerUserId: user.id,
+    reviewerName: user.fullName,
+    reviewAction: user.role === 'ceo' ? 'delete' : 'staff_delete',
+    reviewComment: reason || (user.role === 'ceo' ? 'Soft-deleted by CEO (audit history preserved).' : 'Soft-deleted by submitting staff before confirmation.'),
+    createdAt: now,
+  });
+
+  if (user.role === 'staff') {
+    pushNotification({
+      recipientRole: 'ceo',
+      recipientUserId: null,
+      title: 'Staff Deleted Pending Report',
+      message: `${user.fullName} deleted pending report ${report.reportRef} for ${report.customerName}. Audit history preserved.`,
+      category: 'System',
+    });
+  }
+
+  logAudit({
+    actorId: user.id,
+    actorName: user.fullName,
+    actorRole: user.role,
+    action: user.role === 'ceo' ? 'Report Soft-Deleted (CEO)' : 'Report Soft-Deleted (Staff)',
+    targetType: 'followUpReport',
+    targetId: report.id,
+    details: `${report.reportRef} soft-deleted. Audit record preserved.`,
+  });
+
+  saveDb();
+  res.json({ ok: true, report });
+});
+
+app.get('/api/reports/:id/attachment', requireAuth, (req, res) => {
+  const db = getDb();
+  const user = req.authUser!;
+  const report = db.followUpReports.find((r) => r.id === req.params.id);
+  if (!report || !report.attachment) {
+    res.status(404).json({ error: 'Attachment not found.' });
+    return;
+  }
+  if (user.role !== 'ceo' && (report.staffUserId !== user.id || report.deletedAt)) {
+    res.status(403).json({ error: 'You are not authorized to download this attachment.' });
+    return;
+  }
+  const safeStored = path.basename(report.attachment.storedFilename);
+  const fullPath = path.resolve(UPLOADS_DIR, safeStored);
+  if (!fullPath.startsWith(UPLOADS_DIR + path.sep) || !fs.existsSync(fullPath)) {
+    res.status(404).json({ error: 'Attachment file is missing from storage.' });
+    return;
+  }
+  const downloadName = path.basename(report.attachment.originalName).replace(/[\r\n"]/g, '_');
+  res.setHeader('Content-Type', report.attachment.mimeType);
+  res.setHeader('Content-Disposition', `attachment; filename="${downloadName}"`);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.sendFile(fullPath);
+});
+
+app.post('/api/admin/reports/:id/review', requireCeo, (req, res) => {
+  const schema = z.object({
+    action: z.enum(['confirm', 'request_revision', 'retain', 'delete']),
+    reviewComment: z.string().trim().max(1000).optional().default(''),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid review action.' });
+    return;
+  }
+  const db = getDb();
+  const ceo = req.authUser!;
+  const report = db.followUpReports.find((r) => r.id === req.params.id);
+  if (!report) {
+    res.status(404).json({ error: 'Report not found.' });
+    return;
+  }
+  if (report.deletedAt && parsed.data.action !== 'delete') {
+    res.status(400).json({ error: 'Deleted reports cannot be modified.' });
+    return;
+  }
+
+  const now = new Date().toISOString();
+  const statusMap: Record<'confirm' | 'request_revision' | 'retain' | 'delete', ReportReviewStatus> = {
+    confirm: 'Confirmed by CEO',
+    request_revision: 'Requires Revision',
+    retain: 'Retained',
+    delete: 'Deleted',
+  };
+  const nextStatus = statusMap[parsed.data.action];
+  report.reviewStatus = nextStatus;
+  report.reviewedById = ceo.id;
+  report.reviewedByName = ceo.fullName;
+  report.reviewedAt = now;
+  report.reviewComment = parsed.data.reviewComment || null;
+  report.updatedAt = now;
+
+  if (parsed.data.action === 'delete') {
+    report.deletedAt = now;
+    report.deletedById = ceo.id;
+    report.deletedByName = ceo.fullName;
+  }
+
+  const reviewEntry = {
+    id: genId('rv'),
+    reportId: report.id,
+    reviewerUserId: ceo.id,
+    reviewerName: ceo.fullName,
+    reviewAction: parsed.data.action,
+    reviewComment:
+      parsed.data.reviewComment ||
+      (parsed.data.action === 'confirm'
+        ? 'Confirmed by CEO.'
+        : parsed.data.action === 'request_revision'
+          ? 'Revision requested by CEO.'
+          : parsed.data.action === 'retain'
+            ? 'Retained for estate records.'
+            : 'Soft-deleted by CEO (audit preserved).'),
+    createdAt: now,
+  };
+  db.reportReviews.unshift(reviewEntry);
+
+  pushNotification({
+    recipientRole: 'staff',
+    recipientUserId: report.staffUserId,
+    title:
+      parsed.data.action === 'confirm'
+        ? `Report Confirmed: ${report.reportRef}`
+        : parsed.data.action === 'request_revision'
+          ? `Revision Requested: ${report.reportRef}`
+          : parsed.data.action === 'retain'
+            ? `Report Retained: ${report.reportRef}`
+            : `Report Removed by CEO: ${report.reportRef}`,
+    message: `${ceo.fullName} marked ${report.reportRef} (${report.customerName}) as ${nextStatus}.${parsed.data.reviewComment ? ` Comment: ${parsed.data.reviewComment}` : ''}`,
+    category: 'System',
+  });
+
+  logAudit({
+    actorId: ceo.id,
+    actorName: ceo.fullName,
+    actorRole: 'ceo',
+    action: `Report ${nextStatus}`,
+    targetType: 'followUpReport',
+    targetId: report.id,
+    details: `${report.reportRef} (${report.staffName} — ${report.customerName}) -> ${nextStatus}.${parsed.data.reviewComment ? ` Note: ${parsed.data.reviewComment}` : ''}`,
+  });
+
+  saveDb();
+  res.json({ report, review: reviewEntry });
+});
+
+// ======================================================
+// CEO / ADMINISTRATOR ONLY ENDPOINTS
+// ======================================================
+
+app.post('/api/admin/leads/:id/assign', requireCeo, (req, res) => {
+  const schema = z.object({
+    assignedStaffId: z.string().trim().max(60).nullable(),
+    reason: z.string().trim().max(300).optional().default(''),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid assignment request.' });
+    return;
+  }
+  const db = getDb();
+  const lead = db.leads.find((l) => l.id === req.params.id);
+  if (!lead) {
+    res.status(404).json({ error: 'Lead not found.' });
+    return;
+  }
+  const prev = lead.assignedStaffId;
+  const next = parsed.data.assignedStaffId;
+  if (next) {
+    const targetStaff = db.profiles.find((p) => p.id === next && p.status === 'active');
+    if (!targetStaff) {
+      res.status(400).json({ error: 'Selected staff member is not active.' });
+      return;
+    }
+  }
+  const now = new Date().toISOString();
+  lead.assignedStaffId = next;
+  lead.updatedAt = now;
+  const cust = db.customers.find((c) => c.id === lead.customerId);
+  if (cust) cust.assignedStaffId = next;
+
+  db.assignments.unshift({
+    id: genId('asn'),
+    leadId: lead.id,
+    fromStaffId: prev,
+    toStaffId: next,
+    assignedById: req.authUser!.id,
+    reason: parsed.data.reason,
+    createdAt: now,
+  });
+
+  const assigneeName = next ? db.profiles.find((p) => p.id === next)?.fullName || 'Staff' : 'Unassigned';
+  db.activities.unshift({
+    id: genId('act'),
+    leadId: lead.id,
+    customerId: lead.customerId,
+    staffId: req.authUser!.id,
+    staffName: req.authUser!.fullName,
+    type: prev ? 'Lead Reassigned' : 'Lead Assigned',
+    origin: 'system',
+    summary: `Lead ${lead.enquiryRef} assigned to ${assigneeName}.`,
+    createdAt: now,
+  });
+  if (next) {
+    pushNotification({
+      recipientRole: 'staff',
+      recipientUserId: next,
+      title: prev ? 'Lead Reassigned to You' : 'New Lead Assignment',
+      message: `${lead.customerName} (${lead.enquiryRef}) has been assigned to you.`,
+      category: 'Assignment',
+    });
+  }
+  logAudit({
+    actorId: req.authUser!.id,
+    actorName: req.authUser!.fullName,
+    actorRole: 'ceo',
+    action: prev ? 'Lead Reassigned' : 'Lead Assigned',
+    targetType: 'lead',
+    targetId: lead.id,
+    details: `${lead.enquiryRef} -> ${assigneeName}`,
+  });
+  saveDb();
+  res.json({ lead });
+});
+
+const propertySchema = z.object({
+  referenceCode: z.string().trim().min(2).max(40),
+  title: z.string().trim().min(3).max(160),
+  category: z.enum(['House', 'Land', 'Apartment', 'Commercial', 'Investment']),
+  propertyType: z.string().trim().min(2).max(80),
+  listingType: z.enum(['Sale', 'Rent', 'Land', 'Investment']),
+  phase: z.enum(['Phase 1', 'Phase 2', 'Phase 3']),
+  location: z.string().trim().min(2).max(160),
+  price: z.number().min(0),
+  pricePeriod: z.enum(['total', 'per year']).optional().default('total'),
+  bedrooms: z.number().int().min(0).max(20).nullable().optional().default(null),
+  bathrooms: z.number().int().min(0).max(20).nullable().optional().default(null),
+  plotSizeSqm: z.number().min(0),
+  summary: z.string().trim().max(260).default(''),
+  description: z.string().trim().max(3000).default(''),
+  features: z.array(z.string().trim().max(80)).default([]),
+  images: z.array(z.string().trim().max(400)).min(1),
+  paymentOptionIds: z.array(z.string().trim().max(60)).default(['plan-outright']),
+  availability: z.enum(['Draft', 'Published', 'Reserved', 'Sold', 'Rented', 'Unavailable', 'Archived']),
+  featured: z.boolean().default(false),
+  isDemoRecord: z.boolean().default(false),
+  titleDocumentNote: z.string().trim().max(240).default(''),
+});
+
+app.post('/api/admin/properties/upload-image', requireCeo, async (req, res) => {
+  const schema = z.object({
+    originalName: z.string().trim().min(1).max(160),
+    mimeType: z.string().trim().min(3).max(80),
+    base64Data: z.string().min(1).max(7_500_000),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid image payload.' });
+    return;
+  }
+  try {
+    const saved = await savePropertyImage(parsed.data);
+    if (!saved.ok) {
+      res.status(400).json({ error: saved.error });
+      return;
+    }
+    res.status(201).json({ ok: true, url: saved.url, filename: saved.filename, storage: saved.storage });
+  } catch (err) {
+    res.status(500).json({
+      error: err instanceof Error ? err.message : 'Unable to save property image.',
+    });
+  }
+});
+
+app.post('/api/admin/properties', requireCeo, (req, res) => {
+  const parsed = propertySchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid property details.' });
+    return;
+  }
+  const db = getDb();
+  const now = new Date().toISOString();
+  const slug = `${parsed.data.title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${genId('x').slice(-4)}`;
+  const prop: PropertyRecord = {
+    id: genId('prop'),
+    slug,
+    ...parsed.data,
+    createdAt: now,
+    updatedAt: now,
+  };
+  db.properties.unshift(prop);
+  logAudit({
+    actorId: req.authUser!.id,
+    actorName: req.authUser!.fullName,
+    actorRole: 'ceo',
+    action: 'Property Created',
+    targetType: 'property',
+    targetId: prop.id,
+    details: `${prop.referenceCode} — ${prop.title} (${prop.availability})`,
+  });
+  saveDb();
+  res.status(201).json({ property: prop });
+});
+
+app.patch('/api/admin/properties/:id', requireCeo, (req, res) => {
+  const db = getDb();
+  const prop = db.properties.find((p) => p.id === req.params.id);
+  if (!prop) {
+    res.status(404).json({ error: 'Property not found.' });
+    return;
+  }
+  const parsed = propertySchema.partial().safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid update.' });
+    return;
+  }
+  Object.assign(prop, parsed.data, { updatedAt: new Date().toISOString() });
+  logAudit({
+    actorId: req.authUser!.id,
+    actorName: req.authUser!.fullName,
+    actorRole: 'ceo',
+    action: 'Property Updated',
+    targetType: 'property',
+    targetId: prop.id,
+    details: `${prop.referenceCode} updated (${prop.availability}).`,
+  });
+  saveDb();
+  res.json({ property: prop });
+});
+
+app.delete('/api/admin/properties/:id', requireCeo, (req, res) => {
+  const db = getDb();
+  const idx = db.properties.findIndex((p) => p.id === req.params.id);
+  if (idx === -1) {
+    res.status(404).json({ error: 'Property not found.' });
+    return;
+  }
+  const [removed] = db.properties.splice(idx, 1);
+  logAudit({
+    actorId: req.authUser!.id,
+    actorName: req.authUser!.fullName,
+    actorRole: 'ceo',
+    action: 'Property Deleted',
+    targetType: 'property',
+    targetId: removed.id,
+    details: `${removed.referenceCode} — ${removed.title}`,
+  });
+  saveDb();
+  res.json({ ok: true });
+});
+
+const employmentStatusToAccountStatus: Record<string, 'active' | 'inactive' | 'suspended' | 'dismissed'> = {
+  Active: 'active',
+  'On Leave': 'active',
+  Suspended: 'suspended',
+  Dismissed: 'dismissed',
+  Inactive: 'inactive',
+};
+
+const accountStatusToEmploymentStatus: Record<string, 'Active' | 'On Leave' | 'Suspended' | 'Dismissed' | 'Inactive'> = {
+  active: 'Active',
+  suspended: 'Suspended',
+  dismissed: 'Dismissed',
+  inactive: 'Inactive',
+};
+
+app.get('/api/admin/staff/next-code', requireCeo, (_req, res) => {
+  const db = getDb();
+  res.json({ staffCode: generateNextStaffCode(db) });
+});
+
+app.post('/api/admin/staff', requireCeo, (req, res) => {
+  const schema = z.object({
+    staffId: z.string().trim().max(40).optional().default(''),
+    fullName: z.string().trim().min(2).max(120),
+    email: z.string().trim().email().max(160),
+    phone: phoneSchema,
+    role: z.enum(['staff', 'ceo']).default('staff'),
+    department: z.string().trim().min(2).max(80).default('Sales & Advisory'),
+    jobPosition: z.string().trim().max(80).optional().default('Sales Officer'),
+    employmentStatus: z.enum(['Active', 'On Leave', 'Suspended', 'Dismissed', 'Inactive']).optional().default('Active'),
+    dateJoined: z.string().trim().max(40).optional().default(''),
+    tempPassword: z.string().min(8, 'Temporary password must be at least 8 characters.').max(128),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid staff details.' });
+    return;
+  }
+  const db = getDb();
+  const email = parsed.data.email.toLowerCase();
+  if (db.profiles.some((p) => p.email.toLowerCase() === email)) {
+    res.status(409).json({ error: 'An account with this email already exists.' });
+    return;
+  }
+  const requestedCode = parsed.data.staffId.trim().toUpperCase();
+  const generatedStaffId = requestedCode || generateNextStaffCode(db);
+  if (db.profiles.some((p) => (p.staffId || '').trim().toUpperCase() === generatedStaffId)) {
+    res.status(409).json({ error: `Staff Code ${generatedStaffId} is already assigned to another staff member.` });
+    return;
+  }
+  const { hash, salt } = hashPassword(parsed.data.tempPassword);
+  const now = new Date().toISOString();
+  const empStatus = parsed.data.employmentStatus || 'Active';
+  const profile = {
+    id: genId('usr'),
+    staffId: generatedStaffId,
+    fullName: parsed.data.fullName,
+    email,
+    phone: parsed.data.phone,
+    role: parsed.data.role as UserRole,
+    department: parsed.data.department,
+    jobPosition: parsed.data.jobPosition || 'Sales Officer',
+    status: employmentStatusToAccountStatus[empStatus] || 'active',
+    employmentStatus: empStatus,
+    dateJoined: parsed.data.dateJoined || now.slice(0, 10),
+    mustChangePassword: true,
+    passwordHash: hash,
+    passwordSalt: salt,
+    createdBy: req.authUser!.id,
+    createdAt: now,
+    updatedAt: now,
+  };
+  db.profiles.push(profile);
+  logAudit({
+    actorId: req.authUser!.id,
+    actorName: req.authUser!.fullName,
+    actorRole: 'ceo',
+    action: 'Staff Account Created',
+    targetType: 'profile',
+    targetId: profile.id,
+    details: `Created ${profile.role} account ${profile.staffId} for ${profile.fullName} (${profile.email}) — ${profile.jobPosition}, ${profile.department}.`,
+  });
+  saveDb();
+  res.status(201).json({ staff: toSafeUser(profile) });
+});
+
+app.patch('/api/admin/staff/:id', requireCeo, (req, res) => {
+  const schema = z.object({
+    staffId: z.string().trim().max(40).optional(),
+    fullName: z.string().trim().min(2).max(120).optional(),
+    phone: z.string().trim().max(25).optional(),
+    department: z.string().trim().max(80).optional(),
+    jobPosition: z.string().trim().max(80).optional(),
+    dateJoined: z.string().trim().max(40).optional(),
+    role: z.enum(['staff', 'ceo']).optional(),
+    status: z.enum(['active', 'inactive', 'suspended', 'dismissed']).optional(),
+    employmentStatus: z.enum(['Active', 'On Leave', 'Suspended', 'Dismissed', 'Inactive']).optional(),
+    resetTempPassword: z.string().min(8).max(128).optional(),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid staff update.' });
+    return;
+  }
+  const db = getDb();
+  const profile = db.profiles.find((p) => p.id === req.params.id);
+  if (!profile) {
+    res.status(404).json({ error: 'Staff profile not found.' });
+    return;
+  }
+  if (parsed.data.staffId !== undefined && parsed.data.staffId.trim()) {
+    const nextCode = parsed.data.staffId.trim().toUpperCase();
+    const conflict = db.profiles.some(
+      (p) => p.id !== profile.id && (p.staffId || '').trim().toUpperCase() === nextCode
+    );
+    if (conflict) {
+      res.status(409).json({ error: `Staff Code ${nextCode} is already assigned to another staff member.` });
+      return;
+    }
+    profile.staffId = nextCode;
+  }
+  if (parsed.data.fullName) profile.fullName = parsed.data.fullName;
+  if (parsed.data.phone !== undefined) profile.phone = parsed.data.phone;
+  if (parsed.data.department) profile.department = parsed.data.department;
+  if (parsed.data.jobPosition !== undefined) profile.jobPosition = parsed.data.jobPosition;
+  if (parsed.data.dateJoined !== undefined) profile.dateJoined = parsed.data.dateJoined;
+  if (parsed.data.role) profile.role = parsed.data.role;
+  if (parsed.data.employmentStatus) {
+    profile.employmentStatus = parsed.data.employmentStatus;
+    profile.status = employmentStatusToAccountStatus[parsed.data.employmentStatus] || profile.status;
+  } else if (parsed.data.status) {
+    profile.status = parsed.data.status;
+    profile.employmentStatus = accountStatusToEmploymentStatus[parsed.data.status] || 'Active';
+  }
+  if (parsed.data.resetTempPassword) {
+    const { hash, salt } = hashPassword(parsed.data.resetTempPassword);
+    profile.passwordHash = hash;
+    profile.passwordSalt = salt;
+    profile.mustChangePassword = true;
+  }
+  profile.updatedAt = new Date().toISOString();
+  const actionLabel =
+    parsed.data.status === 'dismissed' || parsed.data.employmentStatus === 'Dismissed'
+      ? 'Staff Dismissed'
+      : parsed.data.status === 'suspended' || parsed.data.employmentStatus === 'Suspended'
+        ? 'Staff Suspended'
+        : parsed.data.resetTempPassword
+          ? 'Staff Credentials Reset'
+          : 'Staff Updated';
+  logAudit({
+    actorId: req.authUser!.id,
+    actorName: req.authUser!.fullName,
+    actorRole: 'ceo',
+    action: actionLabel,
+    targetType: 'profile',
+    targetId: profile.id,
+    details: `${profile.fullName} (${profile.staffId || '—'}) status=${profile.status}, employment=${profile.employmentStatus}, role=${profile.role}${parsed.data.resetTempPassword ? ' (temp password reset)' : ''}.`,
+  });
+  saveDb();
+  res.json({ staff: toSafeUser(profile) });
+});
+
+app.post('/api/admin/sales', requireCeo, (req, res) => {
+  const schema = z.object({
+    customerId: z.string().trim().min(2),
+    customerName: z.string().trim().min(2),
+    propertyId: z.string().trim().min(2),
+    purchaseType: z.enum(['Outright', 'Instalment', 'Rental', 'Investment']),
+    initialDeposit: z.number().min(0),
+    amountPaid: z.number().min(0),
+    paymentPlanId: z.string().trim().nullable().optional().default(null),
+    paymentPlanName: z.string().trim().max(100).default('Outright'),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid sale.' });
+    return;
+  }
+  const db = getDb();
+  const prop = db.properties.find((p) => p.id === parsed.data.propertyId);
+  if (!prop) {
+    res.status(404).json({ error: 'Property not found.' });
+    return;
+  }
+  const outstanding = Math.max(0, prop.price - parsed.data.amountPaid);
+  const sale = {
+    id: genId('sal'),
+    saleRef: genRef('SAL'),
+    customerId: parsed.data.customerId,
+    customerName: parsed.data.customerName,
+    propertyId: prop.id,
+    propertyTitle: prop.title,
+    propertyRef: prop.referenceCode,
+    phase: prop.phase,
+    purchaseType: parsed.data.purchaseType,
+    propertyPrice: prop.price,
+    initialDeposit: parsed.data.initialDeposit,
+    amountPaid: parsed.data.amountPaid,
+    outstandingBalance: outstanding,
+    paymentPlanId: parsed.data.paymentPlanId,
+    paymentPlanName: parsed.data.paymentPlanName,
+    recordedById: req.authUser!.id,
+    status: outstanding === 0 ? ('Completed' as const) : ('Active' as const),
+    createdAt: new Date().toISOString(),
+  };
+  db.sales.unshift(sale);
+  recordSheetsPendingIfEnabled('approvedSales', sale.id);
+  logAudit({
+    actorId: req.authUser!.id,
+    actorName: req.authUser!.fullName,
+    actorRole: 'ceo',
+    action: 'Sale Record Created',
+    targetType: 'sale',
+    targetId: sale.id,
+    details: `${sale.saleRef}: ${sale.propertyTitle} for ${sale.customerName}.`,
+  });
+  saveDb();
+  res.status(201).json({ sale });
+});
+
+app.patch('/api/admin/payments/:id/verify', requireCeo, (req, res) => {
+  const schema = z.object({
+    verificationStatus: z.enum(['verified', 'rejected', 'unverified']),
+    status: z.enum(['Pending', 'Partially Paid', 'Paid', 'Overdue', 'Cancelled']).optional(),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid verification status.' });
+    return;
+  }
+  const db = getDb();
+  const payment = db.payments.find((p) => p.id === req.params.id);
+  if (!payment) {
+    res.status(404).json({ error: 'Payment not found.' });
+    return;
+  }
+  payment.verificationStatus = parsed.data.verificationStatus;
+  if (parsed.data.status) payment.status = parsed.data.status;
+  payment.verifiedById = req.authUser!.id;
+  payment.verifiedAt = new Date().toISOString();
+  if (payment.verificationStatus === 'verified') {
+    recordSheetsPendingIfEnabled('approvedPayments', payment.id);
+  }
+  logAudit({
+    actorId: req.authUser!.id,
+    actorName: req.authUser!.fullName,
+    actorRole: 'ceo',
+    action: 'Payment Verification Updated',
+    targetType: 'payment',
+    targetId: payment.id,
+    details: `${payment.paymentRef} marked ${payment.verificationStatus}.`,
+  });
+  saveDb();
+  res.json({ payment });
+});
+
+app.put('/api/admin/payment-plans', requireCeo, (req, res) => {
+  const schema = z.array(
+    z.object({
+      id: z.string().trim().min(1),
+      name: z.string().trim().min(2).max(100),
+      appliesTo: z.string().trim().max(120),
+      minInitialDepositPercent: z.number().min(0).max(100),
+      durationMonths: z.number().int().min(0).max(120),
+      frequency: z.enum(['Monthly', 'Quarterly', 'One-Time']),
+      approved: z.boolean(),
+      isDemoPlan: z.boolean(),
+      notes: z.string().trim().max(400),
+    })
+  );
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid payment plan list.' });
+    return;
+  }
+  const db = getDb();
+  db.paymentPlans = parsed.data;
+  logAudit({
+    actorId: req.authUser!.id,
+    actorName: req.authUser!.fullName,
+    actorRole: 'ceo',
+    action: 'Payment Plans Updated',
+    targetType: 'settings',
+    targetId: 'paymentPlans',
+    details: `${parsed.data.length} payment plan configurations saved.`,
+  });
+  saveDb();
+  res.json({ paymentPlans: db.paymentPlans });
+});
+
+const investmentSchema = z.object({
+  title: z.string().trim().min(3).max(140),
+  phase: z.enum(['Phase 1', 'Phase 2', 'Phase 3']),
+  propertyId: z.string().trim().nullable().optional().default(null),
+  model: z.enum(['compound_annual', 'fixed_return']),
+  minAmount: z.number().min(0),
+  defaultDurationMonths: z.number().int().min(3).max(120),
+  illustrativeRatePercent: z.number().min(0).max(100),
+  summary: z.string().trim().max(400),
+  terms: z.string().trim().max(600),
+  approved: z.boolean(),
+  isIllustrativeDemo: z.boolean(),
+});
+
+app.post('/api/admin/investments', requireCeo, (req, res) => {
+  const parsed = investmentSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid investment configuration.' });
+    return;
+  }
+  const db = getDb();
+  const inv = {
+    id: genId('inv'),
+    ...parsed.data,
+    createdAt: new Date().toISOString(),
+  };
+  db.investments.unshift(inv);
+  saveDb();
+  res.status(201).json({ investment: inv });
+});
+
+app.patch('/api/admin/investments/:id', requireCeo, (req, res) => {
+  const db = getDb();
+  const inv = db.investments.find((i) => i.id === req.params.id);
+  if (!inv) {
+    res.status(404).json({ error: 'Investment model not found.' });
+    return;
+  }
+  const parsed = investmentSchema.partial().safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid update.' });
+    return;
+  }
+  Object.assign(inv, parsed.data);
+  saveDb();
+  res.json({ investment: inv });
+});
+
+app.delete('/api/admin/investments/:id', requireCeo, (req, res) => {
+  const db = getDb();
+  db.investments = db.investments.filter((i) => i.id !== req.params.id);
+  saveDb();
+  res.json({ ok: true });
+});
+
+app.patch('/api/admin/consultations/:id', requireCeo, (req, res) => {
+  const db = getDb();
+  const con = db.consultations.find((c) => c.id === req.params.id);
+  if (!con) {
+    res.status(404).json({ error: 'Consultation not found.' });
+    return;
+  }
+  const status = z.enum(['Pending Review', 'Scheduled', 'Completed', 'Cancelled']).safeParse(req.body.status);
+  if (!status.success) {
+    res.status(400).json({ error: 'Invalid status.' });
+    return;
+  }
+  con.status = status.data;
+  saveDb();
+  res.json({ consultation: con });
+});
+
+app.put('/api/admin/settings', requireCeo, (req, res) => {
+  const schema = z.object({
+    businessName: z.string().trim().min(2).max(120),
+    location: z.string().trim().min(2).max(160),
+    officeAddress: z.string().trim().max(260),
+    contactPhone: z.string().trim().max(40),
+    whatsappNumber: z.string().trim().max(30),
+    contactEmail: z.string().trim().email(),
+    consultationMode: z.enum(['Free', 'Paid']),
+    consultationFee: z.number().min(0),
+    rentalDurations: z.array(z.string().trim().min(1).max(40)).min(1),
+    budgetRanges: z
+      .array(
+        z.object({
+          label: z.string().trim().min(1).max(60),
+          min: z.number().min(0),
+          max: z.number().min(0),
+        })
+      )
+      .min(1),
+    noticeBanner: z.string().trim().max(500),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid settings.' });
+    return;
+  }
+  const db = getDb();
+  db.settings = parsed.data;
+  logAudit({
+    actorId: req.authUser!.id,
+    actorName: req.authUser!.fullName,
+    actorRole: 'ceo',
+    action: 'System Settings Updated',
+    targetType: 'settings',
+    targetId: 'estate',
+    details: `Consultation mode=${parsed.data.consultationMode}.`,
+  });
+  saveDb();
+  res.json({ settings: db.settings });
+});
+
+app.put('/api/admin/sheets/config', requireCeo, (req, res) => {
+  const schema = z.object({
+    enabled: z.boolean(),
+    spreadsheetId: z.string().trim().max(120),
+    worksheetName: z.string().trim().min(1).max(80),
+    syncEntities: z.object({
+      customerEnquiries: z.boolean(),
+      propertyEnquiries: z.boolean(),
+      staffLeads: z.boolean(),
+      investmentEnquiries: z.boolean(),
+      consultations: z.boolean(),
+      inspections: z.boolean(),
+      approvedSales: z.boolean(),
+      approvedPayments: z.boolean(),
+    }),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid Google Sheets configuration.' });
+    return;
+  }
+  const db = getDb();
+  db.sheetsConfig = {
+    ...db.sheetsConfig,
+    ...parsed.data,
+    includeInternalNotes: false, // Never expose internal notes
+  };
+  saveDb();
+  res.json({
+    sheetsConfig: db.sheetsConfig,
+    envConfigured: Boolean(process.env.GOOGLE_SERVICE_ACCOUNT_JSON?.trim()),
+  });
+});
+
+app.post('/api/admin/sheets/sync', requireCeo, (_req, res) => {
+  const db = getDb();
+  const hasCreds = Boolean(process.env.GOOGLE_SERVICE_ACCOUNT_JSON?.trim());
+  const now = new Date().toISOString();
+
+  if (!hasCreds || !db.sheetsConfig.spreadsheetId.trim()) {
+    db.sheetsSyncLogs.unshift({
+      id: genId('sync'),
+      entityType: 'manual_batch',
+      recordId: 'batch',
+      idempotencyKey: `batch:${now}`,
+      status: 'failed',
+      errorMessage: !hasCreds
+        ? 'Setup required: Add GOOGLE_SERVICE_ACCOUNT_JSON in server environment secrets before syncing.'
+        : 'Enter a target Google Spreadsheet ID first.',
+      createdAt: now,
+    });
+    saveDb();
+    res.status(400).json({
+      error: !hasCreds
+        ? 'Google Sheets server credentials are not configured yet. No records were synced.'
+        : 'Please enter a valid Spreadsheet ID before syncing.',
+      sheetsSyncLogs: db.sheetsSyncLogs,
+    });
+    return;
+  }
+
+  // Credentials exist in env — honest stub noting OAuth/service-account JWT exchange needs googleapis runtime
+  res.status(501).json({
+    error: 'Google Sheets API transport requires completing the service-account OAuth token exchange in production. Use CSV export in the meantime.',
+  });
+});
+
+app.post('/api/admin/sheets/logs/:id/retry', requireCeo, (req, res) => {
+  const db = getDb();
+  const log = db.sheetsSyncLogs.find((l) => l.id === req.params.id);
+  if (!log) {
+    res.status(404).json({ error: 'Sync log entry not found.' });
+    return;
+  }
+  const hasCreds = Boolean(process.env.GOOGLE_SERVICE_ACCOUNT_JSON?.trim());
+  if (!hasCreds) {
+    log.status = 'failed';
+    log.errorMessage = 'Retry blocked: GOOGLE_SERVICE_ACCOUNT_JSON is not configured on the server.';
+    saveDb();
+    res.status(400).json({ error: log.errorMessage, log });
+    return;
+  }
+  res.status(501).json({ error: 'Live Google Sheets retry requires configured API transport.' });
+});
+
+app.get('/api/admin/supabase/status', requireCeo, async (_req, res) => {
+  try {
+    const status = await checkSupabaseHealth();
+    res.json(status);
+  } catch (err) {
+    res.status(500).json({
+      error: err instanceof Error ? err.message : 'Unable to check Supabase status.',
+    });
+  }
+});
+
+app.post('/api/admin/supabase/setup-buckets', requireCeo, async (req, res) => {
+  try {
+    const result = await ensureSupabaseBuckets();
+    if (result.created.length > 0) {
+      logAudit({
+        actorId: req.authUser!.id,
+        actorName: req.authUser!.fullName,
+        actorRole: 'ceo',
+        action: 'Supabase Storage Setup',
+        targetType: 'supabase_storage',
+        targetId: 'buckets',
+        details: `Created bucket(s): ${result.created.join(', ')}`,
+      });
+      saveDb();
+    }
+    res.status(result.ok ? 200 : 400).json(result);
+  } catch (err) {
+    res.status(500).json({
+      error: err instanceof Error ? err.message : 'Unable to create Supabase Storage buckets.',
+    });
+  }
+});
+
+app.get('/api/admin/export/:entity', requireCeo, (req, res) => {
+  const db = getDb();
+  const entity = req.params.entity;
+  let headers: string[] = [];
+  let rows: unknown[][] = [];
+
+  if (entity === 'leads') {
+    headers = ['Enquiry Ref', 'Customer Name', 'Phone', 'Email', 'Type', 'Category', 'Phase', 'Source', 'Stage', 'Payment Preference', 'Created At'];
+    rows = db.leads.map((l) => [l.enquiryRef, l.customerName, l.customerPhone, l.customerEmail, l.enquiryType, l.propertyCategory, l.phase, l.source, l.stage, l.paymentPreference || '', l.createdAt]);
+  } else if (entity === 'customers') {
+    headers = ['Customer Code', 'Full Name', 'Phone', 'Email', 'Type', 'Source', 'Created At'];
+    rows = db.customers.map((c) => [c.customerCode, c.fullName, c.phone, c.email, c.customerType, c.leadSource, c.createdAt]);
+  } else if (entity === 'payments') {
+    headers = ['Payment Ref', 'Customer', 'Property', 'Phase', 'Price', 'Amount Paid', 'Balance', 'Status', 'Verification', 'Date'];
+    rows = db.payments.map((p) => [p.paymentRef, p.customerName, p.propertyTitle, p.phase, p.propertyPrice, p.amountPaid, p.outstandingBalance, p.status, p.verificationStatus, p.paymentDate]);
+  } else if (entity === 'properties') {
+    headers = ['Reference', 'Title', 'Category', 'Type', 'Listing', 'Phase', 'Price', 'Plot Sqm', 'Status', 'Demo Record'];
+    rows = db.properties.map((p) => [p.referenceCode, p.title, p.category, p.propertyType, p.listingType, p.phase, p.price, p.plotSizeSqm, p.availability, p.isDemoRecord ? 'Yes' : 'No']);
+  } else {
+    res.status(400).json({ error: 'Unknown export entity.' });
+    return;
+  }
+
+  const csv = [
+    headers.map(neutralizeCsvCell).join(','),
+    ...rows.map((r) => r.map(neutralizeCsvCell).join(',')),
+  ].join('\n');
+
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="pinnacle-${entity}.csv"`);
+  res.send(csv);
+});
+
+// ======================================================
+// VITE DEV MIDDLEWARE / PRODUCTION STATIC FALLBACK
+// ======================================================
+
+async function startServer() {
+  // Ensure DB is initialized lazily on first access; no noisy startup logs
+  getDb();
+  const isProd = process.env.NODE_ENV === 'production';
+  const port = Number(process.env.PORT || 3000);
+
+  if (!isProd) {
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(process.cwd(), 'dist');
+    app.use(express.static(distDir));
+    app.get('*', (_req, res) => {
+      const indexFile = path.join(distDir, 'index.html');
+      if (fs.existsSync(indexFile)) {
+        res.sendFile(indexFile);
+      } else {
+        res.status(404).send('Build output missing. Run npm run build.');
+      }
+    });
+  }
+
+  app.listen(port, '0.0.0.0', () => {
+    console.log(`Pinnacle Garden Estate server listening on port ${port}`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error('Failed to start server:', err);
+  process.exit(1);
+});

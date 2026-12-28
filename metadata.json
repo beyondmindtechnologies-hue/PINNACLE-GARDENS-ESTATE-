@@ -1,0 +1,6 @@
+{
+  "name": "Pinnacle Garden Estate",
+  "description": "Full-stack real estate management platform for Pinnacle Garden Estate in Ikeja, Lagos — featuring a standalone welcome cover, public customer property portal, staff workspace, and CEO administration dashboard.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

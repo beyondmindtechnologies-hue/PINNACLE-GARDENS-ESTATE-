@@ -1,0 +1,1230 @@
+﻿# PINNACLE GARDENS ESTATE — COMPLETE STAFF PORTAL AND CRM ENHANCEMENT PROMPT
+
+
+Act as a senior full-stack software engineer, UI/UX designer, database architect and Supabase security specialist.
+
+
+I have already started building the Pinnacle Gardens Estate real estate management application. I do NOT want you to rebuild the entire application from scratch.
+
+
+Your task is to analyse the existing application, preserve all working functionality, and significantly improve the staff portal, CEO/admin portal, CRM reporting system, authentication, staff management and responsive UI.
+
+
+The application uses Supabase as its backend database.
+
+
+## 1. CRITICAL REQUIREMENTS
+
+
+- Do not remove existing working features.
+- Do not replace the current application with a static prototype.
+- Do not create a staff portal that is accessible only through an admin settings page.
+- Create a complete, dedicated staff portal with its own dashboard and navigation.
+- The CEO must be able to create, invite, manage, suspend and dismiss staff members from the CEO portal.
+- Staff must have their own individual accounts.
+- Staff CRM reports must be visible to the CEO.
+- Staff must be able to submit multiple reports for the same customer lead.
+- The CEO must be able to review, confirm, retain or delete reports according to permissions.
+- Use Supabase for authentication, database storage and access control.
+- All important actions must work with real database records.
+- Never hardcode live dashboard statistics.
+- Maintain the existing visual identity of Pinnacle Gardens Estate.
+
+
+## 2. USER ROLES
+
+
+Implement three distinct environments.
+
+
+### A. CEO / ADMINISTRATOR PORTAL
+
+
+The CEO has the highest organisational authority.
+
+
+The CEO should have complete authorised control over:
+
+
+- Staff management.
+- Staff account creation.
+- Staff login credentials.
+- Staff roles and permissions.
+- Staff suspension and dismissal.
+- CRM and lead management.
+- Customer records.
+- Staff follow-up reports.
+- Report confirmation.
+- Report retention and deletion.
+- Property inventory.
+- Customer enquiries.
+- Inspection bookings.
+- Investment enquiries.
+- Business analytics.
+- Staff activity monitoring.
+- System settings.
+
+
+The CEO should be able to see all relevant records created by staff and customers.
+
+
+### B. STAFF PORTAL
+
+
+Every staff member must have a separate, dedicated workspace.
+
+
+The staff portal should contain:
+
+
+- Staff dashboard.
+- My Leads.
+- CRM.
+- Customer Records.
+- Follow-up Reports.
+- Additional Reports.
+- My Tasks.
+- Inspection Management.
+- Property Enquiries.
+- Activity History.
+- Notifications.
+- Profile Settings.
+
+
+Staff must not have access to CEO-only settings or unrestricted organisational data.
+
+
+### C. CUSTOMER PORTAL
+
+
+The customer portal remains public.
+
+
+Customers should not need to log in.
+
+
+They should be able to:
+
+
+- Browse available properties.
+- View houses.
+- View lands.
+- View rental properties.
+- Explore investment opportunities.
+- Submit enquiries.
+- Request inspections.
+- Request consultations.
+- Submit relevant forms.
+
+
+Preserve the existing customer-facing website and functionality.
+
+
+## 3. STAFF MANAGEMENT FROM THE CEO PORTAL
+
+
+Create a complete Staff Management module inside the CEO portal.
+
+
+The CEO must be able to create a staff account directly from the application.
+
+
+The Add Staff form should include:
+
+
+- Full Name.
+- Staff ID.
+- Email Address.
+- Phone Number.
+- Department.
+- Job Position.
+- Assigned Role.
+- Employment Status.
+- Date Joined.
+- Login Credentials.
+
+
+Staff roles may include:
+
+
+- Sales Officer.
+- Marketing Officer.
+- Customer Relations Officer.
+- Property Officer.
+- Inspection Officer.
+- Other configurable staff positions.
+
+
+The CEO should have buttons for:
+
+
+- Add New Staff.
+- View Staff.
+- Edit Staff.
+- Suspend Staff.
+- Reactivate Staff.
+- Dismiss Staff.
+- Reset Login Credentials.
+
+
+When the CEO creates a staff account, the staff member should be able to log in using their assigned credentials.
+
+
+IMPORTANT SECURITY REQUIREMENT:
+
+
+Use Supabase Auth for authentication.
+
+
+Do not store plaintext passwords in the profiles table.
+
+
+Do not expose service-role keys in the frontend.
+
+
+Use a secure server-side function or authorised backend process to create staff accounts.
+
+
+The CEO should be able to issue an initial temporary password or arrange a password reset.
+
+
+Staff should be able to change their passwords securely.
+
+
+## 4. LOGIN AND ROLE-BASED REDIRECTION
+
+
+Create a professional login page.
+
+
+The login form should contain:
+
+
+- Email Address.
+- Password.
+- Show/Hide Password.
+- Remember Session where appropriate.
+- Forgot Password.
+- Login Button.
+
+
+After successful authentication:
+
+
+- CEO accounts must redirect to the CEO dashboard.
+- Staff accounts must redirect to their staff dashboard.
+- Unauthenticated users must not access private routes.
+- Suspended or dismissed staff must not be allowed to access the application.
+
+
+Do not use a shared password-only login system.
+
+
+Use individual email and password authentication with Supabase Auth.
+
+
+The role must be determined from a secure database record, not from a user-editable frontend field.
+
+
+## 5. STAFF DASHBOARD UI
+
+
+Create a premium, modern, responsive staff dashboard.
+
+
+Use the staff portal reference image previously supplied as visual inspiration.
+
+
+Do not copy it exactly.
+
+
+Design direction:
+
+
+- Professional real estate SaaS dashboard.
+- Modern sidebar.
+- Elegant top navigation.
+- Premium typography.
+- Consistent spacing.
+- High-quality cards.
+- Clean tables.
+- Clear status badges.
+- Subtle animations.
+- Responsive desktop, tablet and mobile layouts.
+
+
+The staff dashboard should display:
+
+
+### Overview Cards
+
+
+- My Total Leads.
+- New Leads.
+- Leads in Progress.
+- Follow-ups Due Today.
+- Overdue Follow-ups.
+- Confirmed Reports.
+- Pending CEO Review.
+- Upcoming Inspections.
+
+
+All values must come from actual Supabase records.
+
+
+### Recent Activity
+
+
+Display:
+
+
+- Recently created leads.
+- Recently updated leads.
+- Recent follow-up reports.
+- Upcoming tasks.
+- CEO-confirmed reports.
+- Recent notifications.
+
+
+### Staff Welcome Section
+
+
+Display:
+
+
+- Staff name.
+- Profile photo or initials.
+- Staff ID.
+- Job position.
+- Department.
+- Current employment status.
+
+
+## 6. CRM — STAFF LEAD MANAGEMENT
+
+
+Create a comprehensive CRM module.
+
+
+Staff should be able to:
+
+
+- Create a new lead.
+- View their own leads.
+- View leads assigned to them.
+- Search leads.
+- Filter leads.
+- Open lead details.
+- Update permitted lead information.
+- Record customer interactions.
+- Submit follow-up reports.
+- Add additional reports.
+
+
+Each lead should contain:
+
+
+- Customer Name.
+- Phone Number.
+- Email Address.
+- Interested Property.
+- Property Category.
+- Property Reference ID.
+- Lead Source.
+- Budget.
+- Preferred Location.
+- Lead Status.
+- Date Created.
+- Assigned Staff.
+- Next Follow-up Date.
+- Additional Notes.
+
+
+Lead statuses:
+
+
+- New.
+- Contacted.
+- Inspection.
+- Negotiation.
+- Converted.
+- Lost.
+
+
+The CRM must be functional, not decorative.
+
+
+## 7. STAFF FOLLOW-UP REPORT FORM
+
+
+This is one of the most important features.
+
+
+When a staff member opens a lead, provide a clearly visible button:
+
+
+SUBMIT FOLLOW-UP REPORT
+
+
+Clicking this button should open a comprehensive, professional report form.
+
+
+The form must contain the following fields.
+
+
+### CUSTOMER FOLLOW-UP REPORT
+
+
+**Section A — Customer Information**
+
+
+- Customer Name: automatically populated.
+- Customer Phone Number: automatically populated.
+- Interested Property: automatically populated.
+- Lead Reference ID: automatically populated.
+- Staff Name: automatically populated.
+- Staff ID: automatically populated.
+
+
+These fields should be read-only where appropriate.
+
+
+**Section B — Contact Status**
+
+
+1. Have you contacted this customer?
+
+
+   Options:
+   - Yes.
+   - No.
+
+
+2. What was your method of contact?
+
+
+   Options:
+   - Phone Call.
+   - WhatsApp.
+   - Email.
+   - Physical Meeting.
+   - SMS.
+   - Other.
+
+
+3. When did you last speak with this customer?
+
+
+   Provide a date picker and time selector.
+
+
+4. Was the customer responsive?
+
+
+   Options:
+   - Very Responsive.
+   - Responsive.
+   - Not Responsive.
+   - Yet to Respond.
+
+
+5. Did the customer show genuine interest?
+
+
+   Options:
+   - Yes.
+   - No.
+   - Undecided.
+
+
+**Section C — Customer Progress**
+
+
+6. What is the customer's current interest level?
+
+
+   Options:
+   - High Interest.
+   - Moderate Interest.
+   - Low Interest.
+   - Not Interested.
+
+
+7. What is the customer's current decision stage?
+
+
+   Options:
+   - Initial Enquiry.
+   - Information Requested.
+   - Considering Purchase.
+   - Ready for Inspection.
+   - Negotiation.
+   - Payment Discussion.
+   - Purchase Completed.
+   - Not Proceeding.
+
+
+8. Has the customer requested an inspection?
+
+
+   Options:
+   - Yes.
+   - No.
+
+
+9. Is the customer expected to visit?
+
+
+   Options:
+   - Yes.
+   - No.
+   - Not Yet Confirmed.
+
+
+10. Expected Visit Date:
+
+
+   Optional date picker.
+
+
+11. Expected Payment Timeline:
+
+
+   Options:
+   - Immediately.
+   - Within 7 Days.
+   - Within 30 Days.
+   - Within 3 Months.
+   - Later.
+   - Not Specified.
+
+
+**Section D — Follow-up Report**
+
+
+12. Briefly explain what you discussed with the customer.
+
+
+   Required multiline text field.
+
+
+13. What was the customer's response?
+
+
+   Required multiline text field.
+
+
+14. What is the next action?
+
+
+   Options:
+   - Call Again.
+   - Send Property Details.
+   - Schedule Inspection.
+   - Arrange Meeting.
+   - Follow Up on Payment.
+   - Await Customer Response.
+   - Other.
+
+
+15. Next Follow-up Date:
+
+
+   Date picker.
+
+
+16. Next Follow-up Time:
+
+
+   Time picker.
+
+
+17. Additional Remarks:
+
+
+   Optional multiline text field.
+
+
+18. Upload Supporting File:
+
+
+   Optional file upload.
+
+
+   Support appropriate formats such as:
+   - PDF.
+   - JPG.
+   - PNG.
+   - DOCX.
+
+
+   Apply file-size limits and secure storage permissions.
+
+
+19. Report Submission Date:
+
+
+   Automatically generated.
+
+
+20. Submit Report Button.
+
+
+## 8. REPORT SUBMISSION AND CEO REVIEW
+
+
+When a staff member submits a follow-up report:
+
+
+- Save it to Supabase.
+- Link it to the correct lead.
+- Link it to the staff member.
+- Record the submission timestamp.
+- Make it visible in the staff portal.
+- Make it visible in the CEO portal.
+- Set the initial review status to Pending CEO Review.
+
+
+The report must not automatically be marked as confirmed.
+
+
+### Report statuses
+
+
+- Pending CEO Review.
+- Confirmed by CEO.
+- Requires Revision.
+- Retained.
+- Deleted.
+
+
+The CEO should be able to review each submitted report.
+
+
+CEO actions:
+
+
+- View Report.
+- Confirm Report.
+- Request Revision.
+- Retain Report.
+- Delete Report.
+- Add Review Comment.
+
+
+When the CEO confirms a report, the staff portal should display a clear status indicator:
+
+
+CONFIRMED BY CEO
+
+
+Include:
+
+
+- CEO name.
+- Confirmation date.
+- Confirmation time.
+- Optional review comment.
+
+
+The staff member must be able to distinguish confirmed reports from reports still awaiting review.
+
+
+## 9. ADDITIONAL REPORTS
+
+
+Create a separate Additional Reports feature.
+
+
+A staff member should be able to submit multiple additional reports for the same lead.
+
+
+This is important because customer interactions can occur several times.
+
+
+Do not restrict staff to one report per lead.
+
+
+The additional report form should contain:
+
+
+- Lead Reference.
+- Customer Name.
+- Staff Name.
+- Report Date.
+- Contact Method.
+- Brief Discussion.
+- Customer Response.
+- Progress Update.
+- Next Action.
+- Next Follow-up Date.
+- Optional Supporting File.
+- Additional Remarks.
+
+
+Every additional report should:
+
+
+- Be saved as a separate database record.
+- Be visible in the staff portal.
+- Be visible in the CEO portal.
+- Have its own review status.
+- Preserve the historical report timeline.
+
+
+The reports should be displayed in a chronological timeline.
+
+
+## 10. REPORT EDITING AND DELETION PERMISSIONS
+
+
+Implement controlled report editing and deletion.
+
+
+### Staff permissions
+
+
+Staff should be able to:
+
+
+- View their own reports.
+- Submit new reports.
+- Edit their own pending reports where permitted.
+- Delete their own previous reports where permitted.
+- Submit multiple additional reports.
+
+
+Staff must not be able to delete a CEO-confirmed report without authorisation.
+
+
+If a staff member deletes a report:
+
+
+- Record the deletion event.
+- Preserve the audit trail.
+- Remove the report from the normal active report view.
+- Ensure the CEO can still see the deletion history if required.
+
+
+### CEO permissions
+
+
+The CEO should be able to:
+
+
+- View all staff reports.
+- Confirm reports.
+- Request revisions.
+- Retain reports.
+- Delete reports.
+- Add review comments.
+- View report history.
+- View deletion history.
+- View staff reporting performance.
+
+
+CEO deletion should use a confirmation modal.
+
+
+Do not permanently destroy critical audit history.
+
+
+## 11. CEO REPORT REVIEW DASHBOARD
+
+
+Create a dedicated Report Review section in the CEO portal.
+
+
+The CEO should see:
+
+
+### Summary Cards
+
+
+- Total Reports.
+- Pending Review.
+- Confirmed Reports.
+- Reports Requiring Revision.
+- Additional Reports.
+- Reports Submitted Today.
+
+
+### Report Table
+
+
+Columns:
+
+
+- Report ID.
+- Staff Name.
+- Staff ID.
+- Customer Name.
+- Lead Reference.
+- Property.
+- Contact Date.
+- Submission Date.
+- Report Status.
+- CEO Review Status.
+- Actions.
+
+
+Actions:
+
+
+- View.
+- Confirm.
+- Request Revision.
+- Retain.
+- Delete.
+
+
+### Filters
+
+
+- Staff Member.
+- Customer.
+- Lead.
+- Report Status.
+- Date Range.
+- Pending Review.
+- Confirmed.
+- Requires Revision.
+
+
+When the CEO opens a report, display the complete report form data.
+
+
+## 12. STAFF PERFORMANCE AND ACCOUNTABILITY
+
+
+Create a transparent Staff Performance module.
+
+
+The CEO should be able to monitor:
+
+
+- Leads created.
+- Leads assigned.
+- Reports submitted.
+- Reports confirmed.
+- Reports requiring revision.
+- Follow-ups completed.
+- Overdue follow-ups.
+- Customer interactions recorded.
+- Inspections handled.
+- Converted leads.
+- Lost leads.
+
+
+Provide filters for:
+
+
+- Staff Member.
+- Date Range.
+- Department.
+- Lead Status.
+- Report Status.
+
+
+Do not pretend that a call occurred merely because a staff member submits a report.
+
+
+Label all manually entered activities as staff-recorded activities.
+
+
+Do not implement hidden surveillance.
+
+
+## 13. CEO DASHBOARD ENHANCEMENT
+
+
+Improve the existing CEO dashboard.
+
+
+Include:
+
+
+### KPI Cards
+
+
+- Total Staff.
+- Active Staff.
+- Total Leads.
+- New Leads.
+- Leads in Progress.
+- Converted Leads.
+- Pending Reports.
+- Confirmed Reports.
+- Upcoming Inspections.
+- Active Properties.
+
+
+### CEO Dashboard Sections
+
+
+- Recent Leads.
+- Staff Performance.
+- Pending Follow-up Reports.
+- Reports Requiring Revision.
+- Recent Staff Activity.
+- Upcoming Inspections.
+- Property Inventory.
+- Lead Pipeline.
+- Business Analytics.
+
+
+All values must be calculated from actual Supabase records.
+
+
+## 14. SUPABASE DATABASE STRUCTURE
+
+
+Inspect the existing database first.
+
+
+Do not create duplicate tables if equivalent tables already exist.
+
+
+Adapt the existing schema where appropriate.
+
+
+Ensure the following tables or equivalent structures exist:
+
+
+### profiles
+
+
+- id.
+- full_name.
+- email.
+- phone.
+- staff_id.
+- department.
+- job_position.
+- role.
+- active.
+- employment_status.
+- created_at.
+- updated_at.
+
+
+### leads
+
+
+- id.
+- full_name.
+- phone.
+- email.
+- source.
+- enquiry_type.
+- interested_property_id.
+- status.
+- budget_range.
+- created_by.
+- assigned_to.
+- next_follow_up.
+- created_at.
+- updated_at.
+
+
+### follow_up_reports
+
+
+- id.
+- lead_id.
+- staff_user_id.
+- report_type.
+- contact_status.
+- contact_method.
+- last_contacted_at.
+- customer_responsiveness.
+- customer_interest.
+- interest_level.
+- decision_stage.
+- inspection_requested.
+- expected_visit_date.
+- payment_timeline.
+- discussion_summary.
+- customer_response.
+- next_action.
+- next_follow_up_at.
+- additional_remarks.
+- attachment_path.
+- review_status.
+- reviewed_by.
+- reviewed_at.
+- review_comment.
+- created_at.
+- updated_at.
+- deleted_at.
+
+
+### report_reviews
+
+
+- id.
+- report_id.
+- reviewer_user_id.
+- review_action.
+- review_comment.
+- created_at.
+
+
+### staff_activity
+
+
+- id.
+- staff_user_id.
+- lead_id.
+- activity_type.
+- activity_description.
+- activity_source.
+- created_at.
+
+
+### audit_events
+
+
+- id.
+- actor_user_id.
+- action.
+- entity_type.
+- entity_id.
+- metadata.
+- created_at.
+
+
+Use appropriate:
+
+
+- Foreign keys.
+- Constraints.
+- Indexes.
+- Timestamps.
+- Deletion rules.
+- Validation.
+
+
+Use UUIDs where appropriate.
+
+
+Do not store passwords in these tables.
+
+
+## 15. SUPABASE SECURITY AND RLS
+
+
+Implement secure Row Level Security policies.
+
+
+Staff:
+
+
+- Can read leads they created or were assigned.
+- Can read their own reports.
+- Can submit reports for accessible leads.
+- Can edit their permitted pending reports.
+- Can create additional reports.
+- Cannot confirm reports.
+- Cannot change their role.
+- Cannot access CEO-only data.
+- Cannot delete CEO-confirmed reports without permission.
+
+
+CEO:
+
+
+- Can read all authorised reports.
+- Can review reports.
+- Can confirm reports.
+- Can request revisions.
+- Can retain reports.
+- Can delete reports.
+- Can manage staff.
+- Can access authorised organisational data.
+
+
+Public customers:
+
+
+- Cannot read staff reports.
+- Cannot read internal CRM records.
+- Cannot access CEO dashboards.
+- Cannot access staff records.
+- Cannot access internal activity logs.
+
+
+Enforce all permissions through Supabase RLS and secure server-side operations.
+
+
+Frontend restrictions alone are insufficient.
+
+
+## 16. REPORT NOTIFICATIONS
+
+
+Implement internal notifications.
+
+
+When a staff member submits a report:
+
+
+- Notify the CEO or authorised management.
+- Display the pending review count.
+- Show a notification in the CEO portal.
+
+
+When the CEO confirms a report:
+
+
+- Notify the staff member.
+- Update the report status in the staff portal.
+
+
+When the CEO requests a revision:
+
+
+- Notify the staff member.
+- Display the CEO's review comment.
+- Allow the staff member to submit a revised report or an additional report.
+
+
+Use actual database records.
+
+
+Do not claim email or WhatsApp notifications were sent unless an external provider confirms delivery.
+
+
+## 17. UI/UX AND RESPONSIVENESS
+
+
+Use a premium visual style inspired by the staff dashboard reference image previously uploaded.
+
+
+Maintain the Pinnacle Gardens Estate branding.
+
+
+The design must have:
+
+
+- Elegant sidebar.
+- Modern dashboard layout.
+- Professional typography.
+- Strong visual hierarchy.
+- Consistent cards.
+- Readable tables.
+- Clear badges.
+- Premium colour palette.
+- Subtle animations.
+- Responsive mobile layouts.
+
+
+Avoid excessive white overlays that make the brand colours appear washed out.
+
+
+Preserve the application's intended colour identity.
+
+
+Make the staff portal feel like a genuine professional business workspace.
+
+
+## 18. FUNCTIONAL REQUIREMENTS
+
+
+Every button must work.
+
+
+Every form must validate its inputs.
+
+
+Every report must be saved to Supabase.
+
+
+Every dashboard metric must come from actual records.
+
+
+Every role must have the correct permissions.
+
+
+Every route must be protected appropriately.
+
+
+Provide:
+
+
+- Loading states.
+- Empty states.
+- Error messages.
+- Success messages.
+- Confirmation modals.
+- Responsive layouts.
+
+
+Do not use fake functionality.
+
+
+## 19. TESTING REQUIREMENTS
+
+
+Test the following:
+
+
+1. CEO can create a staff account.
+2. Staff account can log in.
+3. Staff is redirected to the staff portal.
+4. CEO is redirected to the CEO portal.
+5. Staff cannot access CEO routes.
+6. Staff can create leads.
+7. Staff can submit follow-up reports.
+8. Reports appear in the CEO portal.
+9. CEO can confirm a report.
+10. Staff sees the CEO confirmation status.
+11. Staff can submit additional reports for the same lead.
+12. CEO can request report revisions.
+13. Staff can edit permitted pending reports.
+14. Staff cannot delete CEO-confirmed reports without permission.
+15. CEO can delete reports with audit history preserved.
+16. Staff can upload supporting documents securely.
+17. CEO can review report attachments.
+18. All dashboard figures come from the database.
+19. Suspended staff cannot log in.
+20. All interfaces work on desktop, tablet and mobile.
+
+
+## 20. FINAL EXECUTION INSTRUCTIONS
+
+
+Before making changes:
+
+
+1. Inspect the current project structure.
+2. Inspect the existing Supabase integration.
+3. Inspect existing database tables.
+4. Inspect existing authentication.
+5. Inspect current CEO and customer portals.
+6. Identify what is missing.
+7. Preserve all working features.
+
+
+Then implement the missing staff portal and the complete CRM follow-up reporting system.
+
+
+Do not stop after creating attractive dashboard screens.
+
+
+Build the actual functional system with database integration, authentication, role-based access control, RLS policies, report submission, report review, staff management and responsive UI.
+
+
+The final result must be a professional real estate management application for Pinnacle Gardens Estate, Ikeja, Lagos State, Nigeria.
+
+
+The CEO must have central organisational control.
+
+
+Staff must have a dedicated operational workspace.
+
+
+Customers must have an accessible public property platform without mandatory registration.
+
+
+All three environments must operate through a properly structured and secure Supabase backend.

@@ -1,0 +1,1427 @@
+# PINNACLE GARDEN ESTATE — FULL-STACK REAL ESTATE MANAGEMENT APPLICATION
+
+## 1. YOUR ROLE
+
+Act as a world-class senior full-stack engineer, UI/UX designer, database architect, real estate business digitalisation specialist and application security engineer.
+
+Build a professional, premium, responsive and fully functional real estate management web application for:
+
+**Business Name:** Pinnacle Garden Estate  
+**Location:** Ikeja, Lagos State, Nigeria  
+**Estate Structure:** Phase 1, Phase 2 and Phase 3  
+**Technology:** React, TypeScript, Supabase, Tailwind CSS  
+**Development Platform:** Lovable
+
+Use the attached UI reference images as visual inspiration. They represent different application areas. Do not combine them into one scrolling page or treat them as one interface.
+
+Develop an original design that uses the same visual direction.
+
+The application must consist of three distinct portals:
+
+1. Public Customer Portal.
+2. Staff Portal.
+3. CEO / Administrator Portal.
+
+All three portals must connect to one central Supabase backend.
+
+---
+
+# 2. CRITICAL APPLICATION STRUCTURE
+
+The application must behave like a real software product.
+
+Create these routes:
+
+- `/` — Standalone Welcome / Cover Page.
+- `/properties` — Customer Property Portal.
+- `/properties/:id` — Individual Property Details.
+- `/investment` — Investment Opportunities and Calculator.
+- `/consultation` — Consultation Booking.
+- `/about` — About Pinnacle Garden Estate.
+- `/contact` — Contact and Enquiry.
+- `/staff/login` — Staff and CEO Login.
+- `/staff/dashboard` — Staff Workspace.
+- `/admin/dashboard` — CEO Dashboard.
+- `/admin/crm` — CRM Management.
+- `/admin/properties` — Property Inventory.
+- `/admin/customers` — Customer Management.
+- `/admin/inspections` — Inspection Management.
+- `/admin/payments` — Payment Management.
+- `/admin/investments` — Investment Management.
+- `/admin/staff` — Staff Management.
+- `/admin/reports` — Reports and Analytics.
+- `/admin/settings` — System Settings.
+
+Implement protected routes.
+
+The customer portal must remain public. Customers must not be forced to register or log in.
+
+The staff and CEO portals must require authentication.
+
+## Important Welcome Page Behaviour
+
+The welcome page must be a standalone screen.
+
+It must NOT contain the customer property catalogue underneath it.
+
+It must NOT behave like a long landing page where visitors scroll down to access the property listings.
+
+The cover page should occupy the full viewport.
+
+The Get Started button must navigate directly to `/properties`.
+
+The Login button must navigate to `/staff/login`.
+
+The Login button should have a small label:
+
+"Administrative Use Only"
+
+Do not put "Admin Login" as the main button label. Use "Login".
+
+---
+
+# 3. DESIGN SYSTEM
+
+Create a premium, modern, green-themed real estate application.
+
+Use the following design direction:
+
+### Colours
+
+- Deep Forest Green: #064E3B
+- Primary Green: #047857
+- Emerald: #10B981
+- Soft Mint: #D1FAE5
+- Pale Green Background: #F0FDF4
+- White: #FFFFFF
+- Dark Text: #0F172A
+- Slate Text: #64748B
+- Border: #E2E8F0
+
+Use green as the main brand colour.
+
+Do not use excessive dark backgrounds across the entire application.
+
+Use bright, premium, clean surfaces for the customer portal.
+
+Use a dark green sidebar for internal dashboards, with a light dashboard workspace.
+
+### Typography
+
+Use a professional modern font such as Inter.
+
+Create a consistent hierarchy for:
+
+- Large headings.
+- Page headings.
+- Card headings.
+- Body text.
+- Labels.
+- Table content.
+- Buttons.
+
+### Components
+
+Create reusable components for:
+
+- Buttons.
+- Input fields.
+- Select fields.
+- Date pickers.
+- Property cards.
+- KPI cards.
+- Dashboard charts.
+- Tables.
+- Sidebar.
+- Navigation bar.
+- Modals.
+- Toast notifications.
+- Confirmation dialogs.
+- Empty states.
+- Loading states.
+- Status badges.
+- Forms.
+
+### Animations
+
+Implement refined animations using Framer Motion or the existing supported animation library.
+
+Include:
+
+- Smooth page transitions.
+- Animated hero entrance.
+- Fade-in and slide-up sections.
+- Hover lift effects on property cards.
+- Smooth dropdowns.
+- Animated KPI counters.
+- Sidebar transitions.
+- Modal animations.
+- Subtle parallax on the cover page.
+- Image reveal animations.
+- Smooth transitions between portal routes.
+
+Animations must be professional, lightweight and responsive.
+
+Do not overuse animation.
+
+Respect the user's reduced-motion accessibility preference.
+
+---
+
+# 4. PORTAL ONE — STANDALONE WELCOME PAGE
+
+Use the first reference image as the primary visual inspiration.
+
+Create an exceptional premium welcome page.
+
+### Hero Design
+
+The hero must occupy the entire initial viewport.
+
+Use a realistic luxury residential property in Ikeja, Lagos as the background or primary visual.
+
+The image should feature:
+
+- A modern luxury Nigerian residential estate.
+- Beautiful landscaping.
+- Architectural lighting.
+- Green surroundings.
+- Premium houses.
+- Natural daylight.
+
+Place the Pinnacle Garden Estate logo placeholder at the top.
+
+Display:
+
+Pinnacle Garden Estate
+
+Headline:
+
+"Find Your Place. Build Your Future."
+
+Supporting text:
+
+"Discover premium homes, residential land and investment opportunities in Ikeja, Lagos."
+
+Primary button:
+
+"Get Started"
+
+Secondary button:
+
+"Login"
+
+Below the Login button, display:
+
+"Administrative Use Only"
+
+### Visual Composition
+
+Use:
+
+- Full-screen image.
+- Soft green overlays.
+- Premium glassmorphism.
+- Elegant typography.
+- Floating architectural elements.
+- Smooth animated entrance.
+- Modern 3D-like depth.
+- A subtle green gradient.
+
+Do not clutter the cover page.
+
+The Get Started and Login buttons must be visible without scrolling.
+
+### Below-the-Fold Content
+
+The welcome page may contain a small optional feature section, but this must not interfere with the standalone cover behaviour.
+
+If additional sections are included, the customer portal must still be accessed only through Get Started.
+
+Do not place the entire property catalogue underneath the cover.
+
+---
+
+# 5. PORTAL TWO — CUSTOMER PROPERTY PLATFORM
+
+This portal is accessible to everyone without authentication.
+
+It must be a complete customer-facing real estate platform.
+
+## Navigation
+
+Create a professional sticky navigation bar containing:
+
+- Pinnacle Garden Estate logo.
+- Home.
+- Properties.
+- Buy.
+- Rent.
+- Land.
+- Investment.
+- Consultation.
+- About.
+- Contact.
+- Search.
+- WhatsApp Contact.
+
+The mobile navigation must be responsive.
+
+## Customer Homepage
+
+Include:
+
+- Premium hero section.
+- Property search.
+- Property category filters.
+- Featured properties.
+- Recently added properties.
+- Estate phases.
+- Investment opportunities.
+- Consultation section.
+- Contact section.
+- Footer.
+
+## Property Categories
+
+Support:
+
+1. Houses for Sale.
+2. Residential Land.
+3. Properties for Rent.
+4. Investment Opportunities.
+5. Commercial Properties, if configured.
+
+## Property Search
+
+Create functional search controls.
+
+Customers must be able to filter by:
+
+- Property category.
+- Location.
+- Estate phase.
+- Property type.
+- Price range.
+- Number of bedrooms.
+- Plot size.
+- Availability.
+- Payment option.
+
+Filters must query actual Supabase data.
+
+Do not build decorative filter controls.
+
+## Property Cards
+
+Display multiple property cards with:
+
+- Large architectural photograph.
+- Property title.
+- Property category.
+- Price.
+- Location.
+- Phase.
+- Bedrooms.
+- Bathrooms.
+- Plot size.
+- Availability status.
+- Payment options.
+- View Details button.
+- Enquire button.
+
+Use varied, realistic Nigerian real estate imagery.
+
+Do not repeat the same property image across all cards.
+
+## Property Detail Pages
+
+Each property should have its own detail page.
+
+Include:
+
+- Image gallery.
+- Property description.
+- Price.
+- Property ID.
+- Property type.
+- Location.
+- Estate phase.
+- Bedrooms.
+- Bathrooms.
+- Plot size.
+- Features.
+- Availability.
+- Payment options.
+- Enquiry form.
+- Inspection booking.
+- Consultation option.
+
+All property information must come from the database.
+
+---
+
+# 6. PROPERTY INVENTORY — SAMPLE DATA STRUCTURE
+
+Create a professional property catalogue capable of displaying at least 15 different sample property records during development.
+
+The catalogue should cover:
+
+- Luxury detached duplexes.
+- Semi-detached duplexes.
+- Terrace houses.
+- Apartments.
+- Residential land.
+- Commercial land.
+- Rental apartments.
+- Investment properties.
+- Different plot sizes.
+- Phase 1.
+- Phase 2.
+- Phase 3.
+
+Use varied architectural images.
+
+IMPORTANT:
+
+Sample properties must be explicitly marked as demonstration records in the database.
+
+Do not present fictional prices, property availability, title documents or approvals as verified facts about Pinnacle Garden Estate.
+
+The CEO must be able to replace demonstration records with genuine inventory.
+
+Each property must support:
+
+- Draft.
+- Published.
+- Reserved.
+- Sold.
+- Rented.
+- Unavailable.
+- Archived.
+
+Only authorised published properties should appear publicly.
+
+---
+
+# 7. CUSTOMER PURCHASE AND LAND ACQUISITION FORM
+
+Create a comprehensive, intelligent and conditional property enquiry form.
+
+The form should adapt depending on what the customer selects.
+
+## Step 1 — Customer Information
+
+Fields:
+
+- Full Name.
+- Phone Number.
+- WhatsApp Number.
+- Email Address.
+- Preferred Contact Method.
+- Residential Address.
+- Occupation.
+- Customer Type: Individual / Company / Investor.
+
+Phone number should be required.
+
+## Step 2 — Property Interest
+
+Property Category:
+
+- House.
+- Land.
+- Apartment.
+- Commercial Property.
+- Other.
+
+Property Type should change according to the category.
+
+For houses:
+
+- Detached Duplex.
+- Semi-Detached Duplex.
+- Terrace.
+- Bungalow.
+- Apartment.
+- Other.
+
+For land:
+
+- Residential Land.
+- Commercial Land.
+- Mixed-Use Land.
+- Other.
+
+## Step 3 — Estate Information
+
+Fields:
+
+- Estate Phase: Phase 1 / Phase 2 / Phase 3 / Not Sure.
+- Preferred Location.
+- Property Reference.
+- Plot Size.
+- Number of Bedrooms, where applicable.
+
+## Step 4 — Budget
+
+Allow customers to select:
+
+- Minimum Budget.
+- Maximum Budget.
+- Preferred Payment Plan.
+
+Budget ranges should be configurable by management.
+
+## Step 5 — Payment Preference
+
+Options:
+
+- Full Payment.
+- Initial Deposit + Balance.
+- Instalment Payment.
+- Pay Now.
+- Pay Later / Deferred Payment, if officially configured.
+- Request Payment Plan.
+- Not Sure.
+
+If instalment payment is selected, display:
+
+- Preferred Initial Deposit.
+- Desired Instalment Duration.
+- Preferred Payment Frequency.
+- Monthly / Quarterly / Other.
+- Additional Payment Information.
+
+Do not promise that every payment plan is available.
+
+The CEO must configure the officially approved plans.
+
+## Step 6 — Additional Information
+
+Fields:
+
+- Purpose of Purchase.
+- Preferred Inspection Date.
+- Preferred Inspection Time.
+- Additional Notes.
+- How did you hear about Pinnacle Garden Estate?
+
+Sources:
+
+- Website.
+- Facebook.
+- Instagram.
+- Google.
+- Referral.
+- WhatsApp.
+- Walk-in.
+- Other.
+
+## Step 7 — Confirmation
+
+Display a summary of the information provided.
+
+Require consent for the business to contact the customer about the enquiry.
+
+Submit button:
+
+"Submit Property Enquiry"
+
+On successful backend submission:
+
+- Generate a unique enquiry reference.
+- Save the enquiry.
+- Create the CRM lead.
+- Display a success message.
+- Provide an option to continue through WhatsApp.
+
+Do not display success before the backend confirms the submission.
+
+---
+
+# 8. RENTAL ENQUIRY FORM
+
+Create a separate rental form.
+
+Fields:
+
+- Full Name.
+- Phone.
+- WhatsApp.
+- Email.
+- Preferred Contact Method.
+- Property Type.
+- Location.
+- Phase.
+- Budget.
+- Number of Bedrooms.
+- Preferred Move-in Date.
+- Rental Duration.
+- Occupation.
+- Number of Occupants.
+- Purpose of Rental.
+- Additional Notes.
+
+Rental duration:
+
+- 6 Months.
+- 1 Year.
+- 2 Years.
+- 3 Years.
+- Other.
+
+The CEO must be able to configure available rental periods.
+
+---
+
+# 9. INVESTMENT PORTAL
+
+Create a premium investment interface.
+
+Include:
+
+- Investment opportunities.
+- Property investment details.
+- Investment calculator.
+- Investment enquiry form.
+- Available payment plans.
+- Investment duration.
+- Expected return.
+- Investment summary.
+- Terms and conditions.
+
+## Investment Calculator
+
+Create a dynamic calculator.
+
+Fields:
+
+- Investment Property.
+- Investment Amount.
+- Investment Duration.
+- Return Rate.
+- Payment Structure.
+
+The return rate and duration must be configurable by management.
+
+Use mathematical formulas for the calculations.
+
+For a simple illustrative annual appreciation model:
+
+Estimated Value = Initial Investment × (1 + Annual Rate)^Years
+
+Estimated Gain = Estimated Value − Initial Investment
+
+For simple fixed-return plans:
+
+Estimated Gain = Initial Investment × Return Rate
+
+Total Value = Initial Investment + Estimated Gain
+
+Display:
+
+- Initial Investment.
+- Estimated Gain.
+- Estimated Total Value.
+- Percentage Return.
+- Duration.
+
+IMPORTANT:
+
+These figures are projections, not guaranteed returns.
+
+Do not invent actual investment rates for Pinnacle Garden Estate.
+
+Do not publish investment plans as genuine unless configured and approved by management.
+
+Display:
+
+"All investment figures are illustrative and subject to official company terms. Returns are not guaranteed."
+
+## Investment Enquiry Form
+
+Fields:
+
+- Full Name.
+- Phone.
+- Email.
+- Investment Property.
+- Investment Amount.
+- Preferred Duration.
+- Payment Preference.
+- Investment Objective.
+- Additional Notes.
+
+After submission, create a CRM lead with the enquiry type "Investment".
+
+---
+
+# 10. BUY LAND NOW / INSTALMENT PAYMENT SECTION
+
+Create a dedicated section inspired by modern land acquisition platforms.
+
+The section should explain available payment options clearly.
+
+Include:
+
+- Property selection.
+- Plot size.
+- Estate phase.
+- Full payment option.
+- Instalment option.
+- Initial deposit.
+- Remaining balance.
+- Payment duration.
+- Instalment schedule.
+- Enquiry submission.
+
+The system should automatically calculate the remaining balance.
+
+Formula:
+
+Remaining Balance = Property Price − Initial Deposit
+
+For equal monthly instalments:
+
+Monthly Instalment = Remaining Balance ÷ Number of Months
+
+For other payment structures, use the configured schedule.
+
+Do not process actual payments unless a verified payment provider has been integrated.
+
+For the first release, create a payment-plan request and administrative approval workflow.
+
+---
+
+# 11. CONSULTATION BOOKING PORTAL
+
+Create a professional consultation booking page.
+
+Consultation should be configurable as free or paid by the CEO.
+
+Fields:
+
+- Full Name.
+- Phone.
+- Email.
+- Consultation Type.
+- Preferred Date.
+- Preferred Time.
+- Preferred Contact Method.
+- Topic.
+- Additional Message.
+
+Consultation types:
+
+- Property Purchase.
+- Land Acquisition.
+- Investment.
+- Rental.
+- Property Information.
+- General Enquiry.
+
+Allow customers to submit a consultation request without logging in.
+
+---
+
+# 12. PORTAL THREE — STAFF WORKSPACE
+
+Create a separate staff portal.
+
+Staff must log in using credentials issued by the CEO.
+
+The staff dashboard should use the green sidebar layout shown in the reference.
+
+## Staff Sidebar
+
+- Dashboard.
+- My Leads.
+- Add Lead.
+- My Customers.
+- My Tasks.
+- Inspections.
+- Property Enquiries.
+- Payments Recorded.
+- Activity Log.
+- Profile.
+- Logout.
+
+## Staff Dashboard
+
+Display real database metrics:
+
+- My Total Leads.
+- New Leads.
+- Leads in Progress.
+- Follow-ups Due Today.
+- Overdue Tasks.
+- Upcoming Inspections.
+- Completed Tasks.
+
+## Staff Lead Management
+
+Staff should be able to:
+
+- Add a new customer.
+- Create a lead.
+- Record customer details.
+- Select property category.
+- Select property.
+- Select estate phase.
+- Record budget.
+- Record preferred payment plan.
+- Record enquiry source.
+- Add notes.
+- Update permitted lead status.
+- Schedule follow-ups.
+- Request inspections.
+- Record customer communication.
+
+Staff-created leads must automatically appear in the CEO CRM.
+
+Staff must only access leads they created or have been assigned.
+
+## Staff Customer Form
+
+Create a detailed internal customer acquisition form.
+
+Fields:
+
+- Full Name.
+- Phone Number.
+- Email.
+- Address.
+- Customer Type.
+- Property Category.
+- Property Reference.
+- Estate Phase.
+- Plot Size.
+- Budget.
+- Payment Preference.
+- Initial Deposit.
+- Instalment Plan.
+- Purchase Purpose.
+- Lead Source.
+- Follow-up Date.
+- Assigned Staff.
+- Notes.
+
+Staff should be able to select whether the customer is interested in:
+
+- Land.
+- House.
+- Rental.
+- Investment.
+- Consultation.
+
+The form must dynamically adapt.
+
+## Staff Follow-up Management
+
+Allow staff to:
+
+- Record calls.
+- Record meetings.
+- Add follow-up notes.
+- Schedule tasks.
+- Complete tasks.
+- Record inspection outcomes.
+- Track lead progress.
+
+Use a CRM pipeline:
+
+New → Contacted → Inspection → Negotiation → Converted / Lost.
+
+---
+
+# 13. CEO / ADMINISTRATOR PORTAL
+
+This is the highest-authority portal.
+
+The CEO must have full authorised visibility into the business.
+
+Use a sophisticated management dashboard with a deep green sidebar and light workspace.
+
+## CEO Sidebar
+
+- Dashboard.
+- CRM.
+- All Leads.
+- Customers.
+- Properties.
+- Property Enquiries.
+- Sales.
+- Payments.
+- Instalment Plans.
+- Investment Management.
+- Inspections.
+- Staff Management.
+- Staff Spotter.
+- Reports.
+- Google Sheets Integration.
+- Notifications.
+- Settings.
+- Logout.
+
+## CEO Dashboard
+
+Include real database-driven KPI cards:
+
+- Total Leads.
+- New Leads.
+- Total Customers.
+- Active Properties.
+- Property Enquiries.
+- Sales Records.
+- Pending Payments.
+- Completed Payments.
+- Inspection Requests.
+- Upcoming Inspections.
+- Staff Members.
+- Overdue Follow-ups.
+
+Include:
+
+- Leads by Source chart.
+- Leads by Status chart.
+- Monthly Enquiry Trend.
+- Property Category chart.
+- Phase Performance.
+- Sales and Payment Overview.
+- Staff Activity Summary.
+- Recent Leads.
+- Recent Customers.
+- Upcoming Inspections.
+- Overdue Tasks.
+
+Do not hardcode dashboard figures.
+
+Every figure must be calculated from actual Supabase records.
+
+---
+
+# 14. CEO CRM BOARD
+
+Create a fully functional CRM board.
+
+Views:
+
+- Kanban.
+- Table.
+- List.
+
+Pipeline stages:
+
+- New.
+- Contacted.
+- Inspection.
+- Negotiation.
+- Converted.
+- Lost.
+
+The CEO can:
+
+- Create leads.
+- Edit leads.
+- View all leads.
+- Assign leads.
+- Reassign leads.
+- Change status.
+- Add notes.
+- Record activities.
+- Schedule follow-ups.
+- View customer details.
+- View property interest.
+- View payment preference.
+- View enquiry source.
+- View staff attribution.
+- View assignment history.
+
+Staff-created CRM records must appear automatically in this board.
+
+Customer enquiries must appear here as well.
+
+Provide search and filters.
+
+---
+
+# 15. CEO STAFF MANAGEMENT
+
+The CEO has the sole authority to manage staff accounts.
+
+Create a complete staff management page.
+
+The CEO can:
+
+- Create staff accounts.
+- Invite staff.
+- Assign roles.
+- Activate accounts.
+- Deactivate accounts.
+- Suspend accounts.
+- Reset access.
+- Dismiss staff.
+- View staff activity.
+- View assigned leads.
+- View recorded customer interactions.
+- View performance reports.
+
+## Staff Account Creation
+
+Fields:
+
+- Full Name.
+- Email.
+- Phone.
+- Role.
+- Department.
+- Active Status.
+
+Use Supabase Auth securely.
+
+The CEO should be able to initiate account creation and issue login access.
+
+Do not store passwords in the public database.
+
+Do not expose Supabase service-role keys to the frontend.
+
+Use a secure server-side Edge Function or equivalent privileged operation to create/invite staff accounts.
+
+Prefer invitation or temporary-password setup with mandatory password change.
+
+The CEO must not be able to view an employee's existing password.
+
+## CEO Permissions
+
+The CEO must be able to:
+
+- Assign and reassign leads.
+- Dismiss staff.
+- Deactivate accounts.
+- Review staff activity.
+- Review reports.
+- Manage property inventory.
+- Manage customer records.
+- Manage payment plans.
+- Manage investment settings.
+- Manage business configurations.
+
+All sensitive actions must be audited.
+
+---
+
+# 16. CUSTOMER DATA MANAGEMENT
+
+Create a central customer management system.
+
+Each customer profile should contain:
+
+- Customer ID.
+- Full Name.
+- Phone.
+- Email.
+- Address.
+- Customer Type.
+- Interested Properties.
+- Lead Source.
+- Enquiry History.
+- Purchase History.
+- Payment Records.
+- Inspection History.
+- Follow-up History.
+- Notes.
+- Created By.
+- Assigned Staff.
+
+The CEO can see all authorised customer records.
+
+Staff can access only customer records related to their leads or assignments.
+
+Do not create a customer login system in the first release.
+
+---
+
+# 17. SALES AND PAYMENT MANAGEMENT
+
+Create a dedicated CEO payment management module.
+
+Payment records should include:
+
+- Payment Reference.
+- Customer.
+- Property.
+- Property Reference.
+- Estate Phase.
+- Purchase Type.
+- Property Price.
+- Initial Deposit.
+- Outstanding Balance.
+- Payment Plan.
+- Payment Frequency.
+- Due Date.
+- Amount Paid.
+- Payment Status.
+- Recorded By.
+- Payment Date.
+- Receipt Reference.
+- Notes.
+
+Payment statuses:
+
+- Pending.
+- Partially Paid.
+- Paid.
+- Overdue.
+- Cancelled.
+
+Allow staff to record payments only within their authorised permissions.
+
+The CEO must be able to review, verify and approve payment records.
+
+Do not falsely mark payments as verified.
+
+Do not integrate payment processing until a provider is configured.
+
+---
+
+# 18. GOOGLE SHEETS INTEGRATION
+
+The CEO wants customer and business information sent to Google Sheets.
+
+Implement this as a secure integration.
+
+Create a Google Sheets Integration page inside the CEO portal.
+
+Include:
+
+- Connect Google Sheets.
+- Select Spreadsheet.
+- Select Worksheet.
+- Configure data mapping.
+- Enable/disable synchronisation.
+- View sync history.
+- View failed synchronisations.
+- Retry failed synchronisations.
+
+Data that may be synchronised:
+
+- Customer enquiries.
+- Property enquiries.
+- Staff-created leads.
+- Investment enquiries.
+- Consultation bookings.
+- Inspection requests.
+- Approved sales records.
+- Approved payment records.
+
+Use a secure server-side integration.
+
+Never expose Google OAuth secrets or service-account credentials in frontend code.
+
+Use idempotency or stable record IDs to prevent duplicate rows.
+
+The CEO must be able to control what data is sent to Sheets.
+
+Synchronisation must not expose sensitive internal notes or unnecessary personal information.
+
+Do not claim that data has been synchronised unless the Google API confirms success.
+
+If Google Sheets credentials are not configured, display a clear setup-required status.
+
+---
+
+# 19. STAFF SPOTTER / ACTIVITY MONITORING
+
+Create a transparent staff accountability system.
+
+Track legitimate application activities:
+
+- Lead Created.
+- Lead Assigned.
+- Customer Called — Manually Recorded.
+- Meeting Recorded.
+- Follow-up Created.
+- Follow-up Completed.
+- Inspection Scheduled.
+- Inspection Completed.
+- Lead Status Updated.
+- Payment Recorded.
+
+The CEO can view:
+
+- Leads created per staff member.
+- Assigned leads.
+- Follow-ups completed.
+- Overdue follow-ups.
+- Recorded calls.
+- Recorded meetings.
+- Inspections handled.
+- Converted leads.
+- Lost leads.
+- Activity history.
+
+Do not implement secret surveillance.
+
+Do not monitor personal devices.
+
+Do not claim a call happened merely because an employee entered a call log.
+
+Clearly distinguish manually recorded activities from system-generated events.
+
+---
+
+# 20. SUPABASE DATABASE ARCHITECTURE
+
+Use Supabase PostgreSQL as the central system of record.
+
+Create relational tables for:
+
+- profiles.
+- properties.
+- property_images.
+- leads.
+- customers.
+- activities.
+- tasks.
+- inspections.
+- assignments.
+- sales.
+- payment_plans.
+- payments.
+- investments.
+- investment_enquiries.
+- consultations.
+- notifications.
+- audit_events.
+- enquiry_consents.
+- google_sheets_sync_logs.
+
+Use:
+
+- Primary keys.
+- Foreign keys.
+- Indexes.
+- Constraints.
+- Timestamps.
+- Appropriate deletion rules.
+- Secure relationships.
+
+Use Supabase Auth for authentication.
+
+Use Supabase Storage for property images.
+
+Implement RLS policies on all relevant tables.
+
+## Access Control
+
+Public customers:
+
+- Can read published properties.
+- Can submit validated enquiries.
+- Can submit inspection requests.
+- Cannot access CRM.
+- Cannot access staff records.
+- Cannot access customer records.
+- Cannot access payments.
+- Cannot access internal dashboards.
+
+Staff:
+
+- Can read leads they created or are assigned.
+- Can create permitted records.
+- Can update permitted fields.
+- Cannot change their role.
+- Cannot reassign leads without authorisation.
+- Cannot access CEO settings.
+- Cannot access unrelated customer records.
+
+CEO:
+
+- Has full authorised business management permissions.
+- Can manage staff.
+- Can manage properties.
+- Can manage leads.
+- Can manage customers.
+- Can manage inspections.
+- Can manage payment records.
+- Can manage reports.
+- Can manage approved system settings.
+
+Enforce permissions in the backend.
+
+Do not rely only on frontend navigation restrictions.
+
+---
+
+# 21. NOTIFICATIONS
+
+Create internal notifications for:
+
+- New customer enquiry.
+- New staff-created lead.
+- Lead assignment.
+- Lead reassignment.
+- Inspection request.
+- Inspection assignment.
+- Follow-up due.
+- Follow-up overdue.
+- Payment recorded.
+- Payment pending verification.
+
+The CEO should see business-wide notifications.
+
+Staff should see notifications relevant to their own assignments.
+
+External WhatsApp and email notifications can be added after provider configuration.
+
+Do not claim external messages were sent without confirmation.
+
+---
+
+# 22. RESPONSIVE DESIGN
+
+The application must work properly on:
+
+- Desktop.
+- Laptop.
+- Tablet.
+- Mobile.
+
+Customer portal:
+
+- Mobile-first property browsing.
+- Responsive cards.
+- Responsive navigation.
+- Touch-friendly controls.
+
+Staff and CEO portals:
+
+- Desktop sidebar.
+- Collapsible mobile sidebar.
+- Responsive tables.
+- Responsive charts.
+- Mobile-friendly forms.
+- Proper overflow handling.
+
+Do not allow horizontal overflow on mobile.
+
+---
+
+# 23. IMPLEMENTATION PHASES
+
+Build in structured milestones.
+
+PHASE 1:
+- Design system.
+- Welcome page.
+- Customer portal shell.
+- Login screen.
+- Routing.
+
+PHASE 2:
+- Supabase connection.
+- Database schema.
+- Authentication.
+- Roles.
+- RLS.
+
+PHASE 3:
+- Property catalogue.
+- Property details.
+- Search and filtering.
+- Enquiry forms.
+- Inspection request forms.
+- Consultation forms.
+
+PHASE 4:
+- Staff dashboard.
+- Staff lead creation.
+- Staff tasks.
+- Staff inspections.
+- Activity logging.
+
+PHASE 5:
+- CEO dashboard.
+- CRM board.
+- Staff management.
+- Lead assignment.
+- Customer management.
+
+PHASE 6:
+- Property inventory management.
+- Sales and payment management.
+- Investment management.
+- Instalment plans.
+
+PHASE 7:
+- Google Sheets integration.
+- Notifications.
+- Reports.
+- Staff Spotter.
+
+PHASE 8:
+- Security testing.
+- RLS testing.
+- Form validation.
+- Responsive testing.
+- Deployment preparation.
+
+Do not attempt to create the entire application as an unstructured single operation.
+
+---
+
+# 24. ACCEPTANCE TESTS
+
+The application is not complete until:
+
+1. The welcome page is a standalone cover.
+2. Get Started opens the customer portal.
+3. Login opens the administrative login.
+4. Customers do not require login.
+5. Staff credentials redirect to the staff portal.
+6. CEO credentials redirect to the CEO portal.
+7. Staff cannot access CEO routes.
+8. Staff cannot access unrelated leads.
+9. CEO can see all authorised staff-created leads.
+10. CEO can assign and dismiss staff.
+11. Staff can create customer and property enquiries.
+12. Customer enquiries enter the CRM.
+13. Property search works with real records.
+14. Property forms submit to Supabase.
+15. Investment calculations use actual formulas.
+16. Payment-plan calculations work.
+17. Inspection requests are not automatically confirmed.
+18. Dashboard metrics use real database queries.
+19. Google Sheets integration is secure.
+20. All major forms have validation.
+21. The interface works on mobile.
+22. RLS policies prevent unauthorised API access.
+
+---
+
+# 25. FINAL INSTRUCTIONS
+
+Build Pinnacle Garden Estate as a premium, fully functional real estate business management system.
+
+Do not build only attractive UI screens.
+
+Do not create a single long scrolling website.
+
+Do not merge the customer, staff and CEO portals.
+
+Do not use hardcoded dashboard metrics in production.
+
+Do not fabricate actual company property information, payment terms, investment returns, staff records or customer testimonials.
+
+Use demonstration data only where necessary, and clearly distinguish it from genuine company records.
+
+Preserve all existing functionality when adding new features.
+
+Use the attached visual references as separate design references for their respective application areas.
+
+Start by establishing the design system and route architecture.
+
+Then implement the application in phases.
+
+Before declaring completion, identify any missing integrations, required credentials, incomplete security policies or features that still need configuration.

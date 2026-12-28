@@ -1,0 +1,781 @@
+﻿# PINNACLE GARDENS ESTATE — EXISTING APPLICATION CORRECTION & ENHANCEMENT PROMPT
+
+
+You are working on the existing Pinnacle Gardens Estate web application.
+
+
+The application is already under development. Your responsibility is to inspect the existing codebase, identify the problems listed below, and correct them professionally.
+
+
+**IMPORTANT: Do not rebuild the entire application from scratch. Do not remove existing functionality, pages, designs, data, or features that are already working correctly. Preserve the existing brand identity, layout, navigation, design direction, and functionality unless a correction is explicitly required below.**
+
+
+The application must use Supabase as its backend database, authentication system, and file storage solution.
+
+
+---
+
+
+# 1. CORRECT ALL DUPLICATED INPUT FIELDS — PRIORITY
+
+
+Inspect every form throughout the entire application.
+
+
+There are several fields where users are asked to type a value manually and then select the same value from another field. This is confusing and unnecessary.
+
+
+### Required correction
+
+
+Convert all fields that have predefined options into proper dropdown/select fields.
+
+
+For example:
+
+
+Instead of:
+- A text input asking the customer to type their budget.
+- Another dropdown asking the customer to select their budget.
+
+
+Use only one dropdown.
+
+
+The dropdown should initially display a placeholder inside a neat box, such as:
+
+
+"Select your budget range"
+
+
+When the user clicks the box, the available options should appear. The user selects one option.
+
+
+Use native, accessible select components or properly implemented dropdown components.
+
+
+### Apply this correction throughout:
+
+
+- Property purchase forms.
+- House type selection.
+- Land size selection.
+- Property budget selection.
+- Rental duration selection.
+- Property phase selection.
+- Occupation selection.
+- Investment plan selection.
+- Inspection booking.
+- Consultation booking.
+- Staff report forms.
+- CRM lead forms.
+- CEO property management forms.
+- Every other form containing predefined options.
+
+
+Do not use a manual text input where a predefined dropdown is more appropriate.
+
+
+Keep manual text inputs only when the user genuinely needs to provide unique information, such as their name, phone number, email address, address, or additional comments.
+
+
+## Purchase Form — House Selection
+
+
+The property type should be a selectable dropdown.
+
+
+Options:
+- Detached House
+- Semi-Detached House
+- Terrace House
+- Duplex
+- Apartment
+
+
+The budget should be a single dropdown with these options:
+- ₦30 million – ₦80 million
+- ₦80 million – ₦150 million
+- ₦150 million – ₦200 million
+- ₦200 million and above
+
+
+The estate phase should be a dropdown:
+- Phase 1
+- Phase 2
+- Phase 3
+- Other
+
+
+## Purchase Form — Land Selection
+
+
+Land size must be a dropdown:
+- 300 sqm
+- 450 sqm
+- 600 sqm
+- 900 sqm
+
+
+Budget must be a single dropdown:
+- ₦3.5 million – ₦16.5 million
+- ₦16.5 million – ₦35 million
+- ₦35 million – ₦100 million
+- ₦100 million and above
+
+
+Estate phase:
+- Phase 1
+- Phase 2
+- Phase 3
+- Other
+
+
+## Rental Form
+
+
+Occupation category must be a dropdown.
+
+
+Rental duration must be a dropdown:
+- 6 Months
+- 1 Year
+- 2 Years
+- 3 Years
+- 4 Years
+- Other
+
+
+Move-in date must use a date picker. Prevent users from selecting past dates.
+
+
+## Investment Form
+
+
+Investment plan selection must use a dropdown or selectable cards.
+
+
+Preserve the existing investment plans and their displayed figures. Do not modify investment percentages or financial calculations without approval.
+
+
+Ensure any illustrative investment returns have an appropriate disclaimer.
+
+
+## General Form Rules
+
+
+- No duplicate fields.
+- No unnecessary manual typing of predefined values.
+- Every dropdown must work.
+- All required fields must be validated.
+- All forms must be responsive.
+- Selected values must be stored correctly in Supabase.
+- Dropdowns must be visually consistent throughout the application.
+
+
+---
+
+
+# 2. CEO LOGIN AND STAFF LOGIN — CORRECT THE AUTHENTICATION EXPERIENCE
+
+
+The CEO has already created an account.
+
+
+Do not delete, replace, reset, or recreate the existing CEO account.
+
+
+The CEO must be able to continue using the existing account.
+
+
+## Login page design
+
+
+Create a clean authentication interface with two distinct login options:
+
+
+### Option A: CEO / Management
+
+
+Display:
+- CEO / Management Login
+- Gmail or registered email address
+- Password
+- Login button
+
+
+The CEO should simply enter the registered email address and password.
+
+
+The existing CEO account must remain intact.
+
+
+Include a clearly labelled option:
+
+
+"CEO Sign Up / Login"
+
+
+If the CEO already has an account, the CEO should choose Login. Sign-up must not create a duplicate CEO account.
+
+
+Restrict CEO registration to the authorised initial account or existing authorised CEO process. Do not allow ordinary visitors to register themselves as CEOs.
+
+
+### Option B: Staff Login
+
+
+Display:
+- Staff Login
+- Staff Code
+- Password
+- Login button
+
+
+Staff must log in using their assigned staff code and password.
+
+
+Staff login must be separate from CEO login.
+
+
+The two login experiences must not interfere with each other.
+
+
+Use Supabase Authentication securely. If staff codes are used as login identifiers, implement a secure mapping between the staff code and the staff authentication account. Do not store plaintext passwords in database tables.
+
+
+The authenticated user's role must determine whether the user is directed to the staff portal or CEO portal.
+
+
+---
+
+
+# 3. STAFF ACCOUNT CREATION — DEFAULT STAFF CODE
+
+
+Correct the CEO's Add Staff interface.
+
+
+The current staff code field should not require the CEO to invent the code manually every time.
+
+
+### Required behaviour
+
+
+When the CEO clicks "Add Staff", automatically generate a unique staff code using a standard format.
+
+
+Use this format:
+
+
+PGE-STAFF-0001
+
+
+Examples:
+- PGE-STAFF-0001
+- PGE-STAFF-0002
+- PGE-STAFF-0003
+
+
+The code must be unique and generated automatically by the backend.
+
+
+Display the generated staff code inside a prefilled field.
+
+
+The CEO may copy the staff code and provide it to the staff member.
+
+
+The CEO should be able to assign or securely initiate the staff member's password setup.
+
+
+Do not generate staff codes only in the frontend. Use a secure backend process that prevents duplicate codes.
+
+
+### Add Staff Form
+
+
+Include:
+- Staff Full Name
+- Email Address
+- Phone Number
+- Automatically Generated Staff Code
+- Password setup / secure invitation mechanism
+- Staff Department, if applicable
+- Staff Position, if applicable
+- Account Status
+- Create Staff Account button
+
+
+After successful account creation:
+- The staff account should be stored securely.
+- The staff code should be saved.
+- The staff member should be able to log in.
+- The CEO should be able to view the staff member's account.
+- The CEO should be able to suspend or deactivate the account.
+- The staff member should not be able to access the CEO portal.
+
+
+Preserve existing staff accounts if they already exist.
+
+
+---
+
+
+# 4. SUPABASE — COMPLETE AND SECURE BACKEND CONNECTION
+
+
+The application must be properly connected to Supabase.
+
+
+Inspect the existing project configuration before making any changes.
+
+
+The following must work through Supabase:
+
+
+- CEO authentication.
+- Staff authentication.
+- Staff profiles.
+- Staff codes.
+- Property listings.
+- Property images.
+- Property descriptions.
+- Customer enquiries.
+- Purchase enquiries.
+- Rental enquiries.
+- Investment enquiries.
+- Inspection bookings.
+- Consultation bookings.
+- CRM leads.
+- Staff follow-up reports.
+- CEO report reviews.
+- Staff account status.
+- Dashboard information.
+- All existing backend features.
+
+
+## Supabase configuration
+
+
+Use the appropriate environment variables.
+
+
+For example:
+
+
+VITE_SUPABASE_URL
+
+
+VITE_SUPABASE_ANON_KEY
+
+
+Use the appropriate secure configuration pattern for the existing framework.
+
+
+Do not expose:
+- Supabase service-role keys.
+- Private API keys.
+- Database passwords.
+- Authentication secrets.
+- Sensitive credentials in frontend code.
+- Sensitive credentials in GitHub repositories.
+
+
+If the application requires a service-role key, it must only be used in a secure server-side environment or protected Edge Function.
+
+
+## Database requirements
+
+
+Inspect the existing database schema first.
+
+
+If tables already exist, reuse and extend them where appropriate.
+
+
+Do not create duplicate tables for information that is already stored.
+
+
+Use proper relationships between:
+- Users and staff profiles.
+- Properties and property images.
+- Customers and enquiries.
+- Leads and staff assignments.
+- Leads and follow-up reports.
+- Reports and CEO review records.
+
+
+Apply Row Level Security (RLS) to all sensitive tables.
+
+
+### Access permissions
+
+
+CEO:
+- Can access all authorised management records.
+- Can create staff accounts.
+- Can manage properties.
+- Can manage staff assignments.
+- Can review reports.
+- Can manage authorised CRM records.
+
+
+Staff:
+- Can access their own profile.
+- Can access leads assigned to them.
+- Can create follow-up reports for authorised leads.
+- Cannot access the CEO portal.
+- Cannot create CEO accounts.
+- Cannot view other staff members' restricted records.
+
+
+Public customers:
+- Can browse public property listings.
+- Can submit enquiries and booking forms.
+- Do not need customer login.
+- Cannot access internal staff reports, CRM records, or management data.
+
+
+Use secure server-side role validation and RLS. Do not rely only on frontend page hiding.
+
+
+### Important
+
+
+If Supabase credentials or connection details are missing, explain exactly which values are required and where they must be configured.
+
+
+Do not invent credentials.
+
+
+Do not expose private credentials in the generated code.
+
+
+Do not perform destructive database changes.
+
+
+If a migration could delete or overwrite existing data, stop and explain the risk before proceeding.
+
+
+---
+
+
+# 5. CEO PROPERTY EDITING — IMAGES AND CONTENT
+
+
+The CEO must be able to manage property listings professionally.
+
+
+Inside the CEO portal, create or improve the property management interface.
+
+
+The CEO must be able to:
+
+
+- Add a new property.
+- Edit an existing property.
+- Update property images.
+- Replace property images.
+- Edit property titles.
+- Edit property descriptions.
+- Edit property prices.
+- Edit property categories.
+- Edit property locations.
+- Edit property sizes.
+- Edit property features.
+- Edit property phase.
+- Publish or unpublish listings.
+- Delete a property when authorised.
+
+
+All changes must be saved to Supabase and reflected on the public website.
+
+
+The CEO must not need to edit the application code just to change a property's image or description.
+
+
+## Property image upload interface
+
+
+Create a neat upload box inside the property editing form.
+
+
+The upload interface must:
+- Allow file selection from a phone.
+- Allow file selection from a computer.
+- Support tablet devices.
+- Allow image preview before saving.
+- Allow image replacement.
+- Allow multiple images where the property gallery requires it.
+- Provide clear upload progress and error messages.
+- Upload images to Supabase Storage.
+- Store image references in the database.
+- Display uploaded images correctly on the public website.
+
+
+Use a professional image management layout.
+
+
+The CEO must be able to upload new images from any supported device.
+
+
+---
+
+
+# 6. STANDARD IMAGE DIMENSIONS AND UNIFORM PROPERTY CONTAINERS
+
+
+The public website currently needs more consistent property image presentation.
+
+
+Create a standard image ratio for property cards so that the property containers remain uniform.
+
+
+## Property card images
+
+
+Use:
+
+
+Aspect ratio: 4:3
+
+
+Recommended upload size:
+1200 × 900 pixels
+
+
+All property cards must have:
+- Uniform image dimensions.
+- Consistent container sizes.
+- Consistent image alignment.
+- Rounded corners consistent with the existing design.
+- No image stretching.
+- No distorted property images.
+
+
+Use CSS such as:
+
+
+object-fit: cover;
+
+
+The image should fit neatly inside its container.
+
+
+If an image has a different original size, crop it appropriately without distorting it.
+
+
+## Main property gallery images
+
+
+Recommended size:
+1600 × 1200 pixels
+
+
+Aspect ratio:
+4:3
+
+
+## Homepage hero or banner images
+
+
+Recommended size:
+1920 × 1080 pixels
+
+
+Aspect ratio:
+16:9
+
+
+These dimensions are recommendations, not rigid restrictions.
+
+
+The CEO should be able to upload images from a phone or computer even if their original dimensions differ.
+
+
+The application should automatically fit the image into the appropriate container.
+
+
+Display upload guidance in the CEO portal, for example:
+
+
+"Recommended image size: 1200 × 900 pixels. Images will be automatically fitted into the property card."
+
+
+Do not make the website layout depend on the original image dimensions.
+
+
+Maintain the existing brand colours, visual identity, and website design.
+
+
+---
+
+
+# 7. PROPERTY IMAGE STORAGE AND CONTENT MANAGEMENT
+
+
+Use Supabase Storage for property images and other authorised uploads.
+
+
+Create or reuse the appropriate storage buckets.
+
+
+Use appropriate access policies.
+
+
+Public property images may be displayed publicly.
+
+
+Private staff documents or sensitive uploads must not be exposed through public URLs.
+
+
+The database should store the relevant image paths or references.
+
+
+Do not store image binary data directly inside ordinary database fields.
+
+
+When the CEO edits a property:
+- Save the new description.
+- Save the new image references.
+- Update the property record.
+- Refresh the public property listing.
+- Keep the website layout consistent.
+
+
+Avoid broken images and duplicate image references.
+
+
+Do not automatically delete existing images or records unless the deletion is authorised and necessary.
+
+
+---
+
+
+# 8. STAFF REPORTS AND CEO REVIEW
+
+
+Preserve and improve the existing staff reporting system.
+
+
+Staff must be able to:
+- View assigned leads.
+- Submit follow-up reports.
+- Add multiple reports to the same lead.
+- Record customer contact status.
+- Record contact method.
+- Record the date and time of the last conversation.
+- Write a discussion summary.
+- Record the next action.
+- Submit additional notes.
+- Attach authorised supporting files.
+
+
+The CEO must be able to:
+- View all authorised staff reports.
+- Review reports.
+- Confirm reports.
+- Request revisions.
+- View report history.
+- See which staff member submitted each report.
+
+
+Use the existing reporting statuses where applicable:
+- Pending
+- Confirmed
+- Revision Required
+
+
+Do not remove working CRM features.
+
+
+---
+
+
+# 9. RESPONSIVE UI AND PROFESSIONAL DESIGN
+
+
+Inspect every affected page.
+
+
+Ensure:
+- Dropdowns are visually consistent.
+- Input boxes are aligned.
+- Form spacing is consistent.
+- Property cards have uniform image containers.
+- Upload boxes look professional.
+- Buttons are consistent.
+- No fields overflow their containers.
+- No duplicated form fields remain.
+- Mobile layouts work properly.
+- Desktop layouts remain professional.
+- Tablet layouts work correctly.
+
+
+Maintain the existing Pinnacle Gardens Estate brand identity and design direction.
+
+
+Do not introduce an unrelated colour scheme.
+
+
+Do not make the interface unnecessarily complicated.
+
+
+---
+
+
+# 10. IMPLEMENTATION AND TESTING
+
+
+Work through the corrections in this order:
+
+
+1. Inspect the current application and existing Supabase configuration.
+2. Identify duplicated inputs and convert them into proper dropdowns.
+3. Correct CEO and staff login interfaces.
+4. Correct staff code generation and staff account creation.
+5. Verify the existing CEO account is preserved.
+6. Complete the Supabase connection securely.
+7. Inspect and extend the existing database schema where necessary.
+8. Correct CEO property editing.
+9. Implement uniform image containers and upload guidance.
+10. Connect image uploads to Supabase Storage.
+11. Verify staff reports and CEO review functionality.
+12. Test all forms.
+13. Test authentication and role permissions.
+14. Test the application on mobile, tablet, and desktop.
+15. Fix any errors discovered during testing.
+
+
+## Final requirements
+
+
+Do not merely create attractive UI elements that look functional.
+
+
+All buttons, forms, dropdowns, authentication processes, upload controls, and database operations must actually work.
+
+
+Do not use fake data as a substitute for the real Supabase backend.
+
+
+Do not silently remove existing functionality.
+
+
+Do not reset the database.
+
+
+Do not delete the existing CEO account.
+
+
+Do not expose Supabase secrets.
+
+
+Do not claim that a feature is complete if it has not been implemented and verified.
+
+
+If something cannot be completed because credentials, permissions, or configuration are missing, clearly explain the blocker and what is required.
+
+
+**The objective is to correct and complete the existing Pinnacle Gardens Estate application into a properly functioning, secure, responsive, and professionally managed real estate web application.**
