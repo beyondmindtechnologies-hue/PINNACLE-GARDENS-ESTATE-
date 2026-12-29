@@ -210,32 +210,85 @@ export function buildRateKey(bucket: string, part: string): string {
   return `${bucket}:${hashRateKey(part.trim().toLowerCase())}`;
 }
 
+export async function getRateLimitStatus(
+  bucketKey: string
+): Promise<{ allowed: boolean; retryAfterSec: number; attempts: number }> {
+  const now = Date.now();
+  const mem = memoryRateLimits.get(bucketKey);
+  if (mem && mem.blockedUntilMs && mem.blockedUntilMs > now) {
+    return {
+      allowed: false,
+      retryAfterSec: Math.ceil((mem.blockedUntilMs - now) / 1000),
+      attempts: mem.attempts,
+    };
+  }
+
+  const client = getSupabaseAdmin();
+  if (client) {
+    try {
+      const { data, error } = await client
+        .from(SUPABASE_RATE_LIMITS_TABLE)
+        .select('attempts, window_started_at, blocked_until')
+        .eq('bucket_key', bucketKey)
+        .maybeSingle();
+      if (!error && data?.blocked_until) {
+        const blockedMs = Date.parse(String(data.blocked_until));
+        if (Number.isFinite(blockedMs) && blockedMs > now) {
+          memoryRateLimits.set(bucketKey, {
+            attempts: Number(data.attempts || 0),
+            windowStartMs: Date.parse(String(data.window_started_at)) || now,
+            blockedUntilMs: blockedMs,
+          });
+          return {
+            allowed: false,
+            retryAfterSec: Math.ceil((blockedMs - now) / 1000),
+            attempts: Number(data.attempts || 0),
+          };
+        }
+      }
+      if (!error && data) {
+        return { allowed: true, retryAfterSec: 0, attempts: Number(data.attempts || 0) };
+      }
+    } catch {
+      // Fall back to in-memory status if table isn't migrated yet
+    }
+  }
+
+  return { allowed: true, retryAfterSec: 0, attempts: mem?.attempts || 0 };
+}
+
 export async function checkAndIncrementRateLimit(
   bucketKey: string,
   maxAttempts: number,
-  windowMs: number
-): Promise<{ allowed: boolean; retryAfterSec: number }> {
+  windowMs: number,
+  lockDurationMs: number = windowMs
+): Promise<{ allowed: boolean; retryAfterSec: number; attempts: number }> {
   const now = Date.now();
 
   // In-memory tracking first
   const mem = memoryRateLimits.get(bucketKey);
   if (mem && mem.blockedUntilMs && mem.blockedUntilMs > now) {
-    return { allowed: false, retryAfterSec: Math.ceil((mem.blockedUntilMs - now) / 1000) };
+    return {
+      allowed: false,
+      retryAfterSec: Math.ceil((mem.blockedUntilMs - now) / 1000),
+      attempts: mem.attempts,
+    };
   }
 
+  const memBlockExpired = Boolean(mem?.blockedUntilMs && mem.blockedUntilMs <= now);
   let entry: RateEntry;
-  if (!mem || now - mem.windowStartMs > windowMs) {
+  if (!mem || now - mem.windowStartMs > windowMs || memBlockExpired) {
     entry = { attempts: 1, windowStartMs: now, blockedUntilMs: null };
   } else {
     entry = {
       attempts: mem.attempts + 1,
       windowStartMs: mem.windowStartMs,
-      blockedUntilMs: mem.blockedUntilMs,
+      blockedUntilMs: null,
     };
   }
 
   if (entry.attempts > maxAttempts) {
-    entry.blockedUntilMs = entry.windowStartMs + windowMs;
+    entry.blockedUntilMs = now + lockDurationMs;
   }
   memoryRateLimits.set(bucketKey, entry);
 
@@ -250,22 +303,25 @@ export async function checkAndIncrementRateLimit(
         .maybeSingle();
 
       if (!error) {
-        if (data?.blocked_until) {
-          const blockedMs = Date.parse(String(data.blocked_until));
-          if (Number.isFinite(blockedMs) && blockedMs > now) {
-            memoryRateLimits.set(bucketKey, {
-              attempts: Number(data.attempts || maxAttempts + 1),
-              windowStartMs: Date.parse(String(data.window_started_at)) || now,
-              blockedUntilMs: blockedMs,
-            });
-            return { allowed: false, retryAfterSec: Math.ceil((blockedMs - now) / 1000) };
-          }
+        const remoteBlockedMs = data?.blocked_until ? Date.parse(String(data.blocked_until)) : 0;
+        if (remoteBlockedMs && Number.isFinite(remoteBlockedMs) && remoteBlockedMs > now) {
+          memoryRateLimits.set(bucketKey, {
+            attempts: Number(data?.attempts || maxAttempts + 1),
+            windowStartMs: Date.parse(String(data?.window_started_at)) || now,
+            blockedUntilMs: remoteBlockedMs,
+          });
+          return {
+            allowed: false,
+            retryAfterSec: Math.ceil((remoteBlockedMs - now) / 1000),
+            attempts: Number(data?.attempts || maxAttempts + 1),
+          };
         }
+        const remoteBlockExpired = Boolean(remoteBlockedMs && remoteBlockedMs <= now);
         const remoteStart = data?.window_started_at ? Date.parse(String(data.window_started_at)) : 0;
-        const remoteExpired = !remoteStart || now - remoteStart > windowMs;
+        const remoteExpired = !remoteStart || now - remoteStart > windowMs || remoteBlockExpired;
         const nextAttempts = remoteExpired ? 1 : Number(data?.attempts || 0) + 1;
         const nextStart = remoteExpired ? now : remoteStart;
-        const nextBlocked = nextAttempts > maxAttempts ? nextStart + windowMs : null;
+        const nextBlocked = nextAttempts > maxAttempts ? now + lockDurationMs : null;
 
         await client.from(SUPABASE_RATE_LIMITS_TABLE).upsert(
           {
@@ -284,9 +340,13 @@ export async function checkAndIncrementRateLimit(
         });
 
         if (nextBlocked && nextBlocked > now) {
-          return { allowed: false, retryAfterSec: Math.ceil((nextBlocked - now) / 1000) };
+          return {
+            allowed: false,
+            retryAfterSec: Math.ceil((nextBlocked - now) / 1000),
+            attempts: nextAttempts,
+          };
         }
-        return { allowed: true, retryAfterSec: 0 };
+        return { allowed: true, retryAfterSec: 0, attempts: nextAttempts };
       }
     } catch {
       // Fallback to in-memory counter if table isn't created yet
@@ -294,9 +354,13 @@ export async function checkAndIncrementRateLimit(
   }
 
   if (entry.blockedUntilMs && entry.blockedUntilMs > now) {
-    return { allowed: false, retryAfterSec: Math.ceil((entry.blockedUntilMs - now) / 1000) };
+    return {
+      allowed: false,
+      retryAfterSec: Math.ceil((entry.blockedUntilMs - now) / 1000),
+      attempts: entry.attempts,
+    };
   }
-  return { allowed: true, retryAfterSec: 0 };
+  return { allowed: true, retryAfterSec: 0, attempts: entry.attempts };
 }
 
 export async function clearRateLimit(bucketKey: string): Promise<void> {

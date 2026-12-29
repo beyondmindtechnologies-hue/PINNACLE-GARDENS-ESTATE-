@@ -28,8 +28,11 @@ function ProtectedRoute({
   const { user, isCheckingAuth } = useAuth();
   if (isCheckingAuth) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#F0FDF4] text-sm font-medium text-[#064E3B]">
-        Loading Pinnacle Garden Estate...
+      <div className="min-h-screen flex flex-col items-center justify-center gap-4 bg-[#0B1530] text-white">
+        <div className="w-10 h-10 rounded-full border-2 border-white/20 border-t-[#2F6BFF] animate-spin" />
+        <p className="text-sm font-medium text-white/85 tracking-wide">
+          Loading Pinnacle Gardens Estate...
+        </p>
       </div>
     );
   }

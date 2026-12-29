@@ -110,24 +110,25 @@ export function InvestmentPage() {
   return (
     <CustomerLayout whatsappNumber={config?.settings.whatsappNumber}>
       {/* Hero */}
-      <section className="relative bg-[#064E3B] text-white overflow-hidden">
-        <img src={HERO_IMG} alt="Pinnacle Garden Estate interior" referrerPolicy="no-referrer" className="absolute inset-0 w-full h-full object-cover opacity-25" />
-        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 sm:py-16 grid lg:grid-cols-12 gap-8 items-center">
+      <section className="relative bg-[#0B1530] text-white overflow-hidden">
+        <img src={HERO_IMG} alt="Pinnacle Gardens Estate interior" referrerPolicy="no-referrer" className="absolute inset-0 w-full h-full object-cover opacity-28" />
+        <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-r from-[#0B1530]/94 via-[#0B1530]/82 to-[#0B1530]/50" />
+        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-16 grid lg:grid-cols-12 gap-8 items-center">
           <div className="lg:col-span-6">
-            <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#6EE7B7] mb-3">
+            <p className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.14em] text-[#93C5FD] mb-3">
               <TrendingUp className="w-4 h-4" />
               Investment Opportunities
             </p>
             <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight leading-tight">
               Plan Smart. Invest With Confidence.
             </h1>
-            <p className="mt-4 text-sm sm:text-base text-[#D1FAE5]/90 leading-relaxed max-w-lg">
-              Explore illustrative planning scenarios across land appreciation and off-plan real estate in Ikeja, Lagos, then submit your requirements directly to our advisory desk.
+            <p className="mt-4 text-sm sm:text-base text-[#E2E8F0] leading-relaxed max-w-lg">
+              Explore structured planning scenarios across land appreciation and off-plan real estate in Ikeja, Lagos, then submit your requirements directly to our advisory desk.
             </p>
           </div>
 
-          <div className="lg:col-span-6 rounded-2xl bg-white text-[#0F172A] p-6 sm:p-8 shadow-2xl">
-            <h2 className="text-lg font-bold text-[#0F172A] mb-5">Investment Calculator</h2>
+          <div className="lg:col-span-6 rounded-2xl bg-white text-[#172033] p-6 sm:p-8 shadow-[0_24px_55px_-20px_rgba(11,21,48,0.5)] border border-white/60">
+            <h2 className="text-lg font-bold text-[#0B1530] mb-5">Investment Calculator</h2>
 
             <div className="grid sm:grid-cols-2 gap-4">
               <div className="sm:col-span-2">
@@ -181,28 +182,28 @@ export function InvestmentPage() {
               </div>
             </div>
 
-            <div className="mt-6 rounded-xl bg-[#F0FDF4] border border-[#D1FAE5] p-5">
+            <div className="mt-6 rounded-xl bg-[#EBF1FF] border border-[#C7D7FE] p-5">
               <div className="flex items-end justify-between gap-4 flex-wrap">
                 <div>
-                  <p className="text-xs font-medium text-[#047857]">Illustrative Projected Value</p>
-                  <p className="mt-1 text-3xl font-extrabold text-[#064E3B] tabular-nums">
+                  <p className="text-xs font-semibold text-[#1E56E0]">Illustrative Projected Value</p>
+                  <p className="mt-1 text-3xl font-extrabold text-[#0B1530] tabular-nums">
                     {formatNaira(Math.round(calculation.totalValue))}
                   </p>
                 </div>
-                <span className="text-sm font-bold text-[#047857] tabular-nums">
+                <span className="text-sm font-bold text-[#2F6BFF] tabular-nums">
                   +{calculation.pct.toFixed(1)}%
                 </span>
               </div>
-              <div className="mt-4 pt-4 border-t border-[#10B981]/20 grid grid-cols-3 gap-2 text-xs tabular-nums">
-                <div><span className="text-[#64748B] block">Initial</span><span className="font-semibold text-[#0F172A]">{formatNaira(amount)}</span></div>
-                <div><span className="text-[#64748B] block">Est. Gain</span><span className="font-semibold text-[#047857]">{formatNaira(Math.round(calculation.gain))}</span></div>
-                <div><span className="text-[#64748B] block">Duration</span><span className="font-semibold text-[#0F172A]">{durationMonths} mos</span></div>
+              <div className="mt-4 pt-4 border-t border-[#2F6BFF]/18 grid grid-cols-3 gap-2 text-xs tabular-nums">
+                <div><span className="text-[#667085] block">Initial</span><span className="font-semibold text-[#0B1530]">{formatNaira(amount)}</span></div>
+                <div><span className="text-[#667085] block">Est. Gain</span><span className="font-semibold text-[#1E56E0]">{formatNaira(Math.round(calculation.gain))}</span></div>
+                <div><span className="text-[#667085] block">Duration</span><span className="font-semibold text-[#0B1530]">{durationMonths} mos</span></div>
               </div>
             </div>
 
-            <p className="mt-4 flex items-start gap-2 text-[11px] text-[#64748B] leading-relaxed">
-              <Info className="w-4 h-4 shrink-0 text-[#047857] mt-0.5" />
-              <span>All investment figures are illustrative and subject to official company terms. Returns are not guaranteed.</span>
+            <p className="mt-4 flex items-start gap-2 text-[11px] text-[#667085] leading-relaxed">
+              <Info className="w-4 h-4 shrink-0 text-[#2F6BFF] mt-0.5" />
+              <span>All investment figures are illustrative planning estimates subject to official company terms. Returns are not guaranteed.</span>
             </p>
           </div>
         </div>
@@ -211,44 +212,44 @@ export function InvestmentPage() {
       {/* Plans + Enquiry Form */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 grid lg:grid-cols-12 gap-8">
         <div className="lg:col-span-6 space-y-5">
-          <h2 className="text-2xl font-bold text-[#0F172A]">Configured Planning Options</h2>
-          <p className="text-sm text-[#64748B]">
-            Management configures approved investment structures and rates inside the CEO Portal. Options marked illustrative are demo templates awaiting official sign-off.
+          <h2 className="text-2xl font-bold text-[#0B1530]">Available Investment Options</h2>
+          <p className="text-sm text-[#667085]">
+            Explore structured real estate investment tracks managed by Pinnacle Gardens Estate. Final terms are confirmed directly with our advisory team.
           </p>
           {(config?.investments || []).map((inv) => (
             <div
               key={inv.id}
               onClick={() => handlePlanSelect(inv.id)}
-              className={`rounded-2xl bg-white border p-5 transition-colors cursor-pointer ${
-                selectedId === inv.id ? 'border-[#047857] ring-2 ring-[#10B981]/20' : 'border-[#E2E8F0] hover:border-[#047857]/40'
+              className={`pge-card p-5 transition-all cursor-pointer ${
+                selectedId === inv.id ? 'border-[#2F6BFF] ring-2 ring-[#2F6BFF]/18' : 'hover:border-[#2F6BFF]/45'
               }`}
             >
               <div className="flex items-center justify-between gap-2 mb-2">
-                <span className="text-xs font-medium text-[#64748B]">{inv.phase}</span>
-                <StatusText status={inv.approved ? 'Approved' : 'Illustrative Demo'} />
+                <span className="text-xs font-medium text-[#667085]">{inv.phase}</span>
+                <StatusText status={inv.approved ? 'Approved' : 'Under Review'} />
               </div>
-              <h3 className="text-base font-bold text-[#0F172A]">{inv.title}</h3>
-              <p className="mt-1.5 text-sm text-[#64748B]">{inv.summary}</p>
-              <div className="mt-3 flex flex-wrap gap-4 text-xs text-[#334155] tabular-nums">
+              <h3 className="text-base font-bold text-[#0B1530]">{inv.title}</h3>
+              <p className="mt-1.5 text-sm text-[#667085]">{inv.summary}</p>
+              <div className="mt-3 flex flex-wrap gap-4 text-xs text-[#344054] tabular-nums">
                 <span>Min: <strong>{formatNaira(inv.minAmount)}</strong></span>
                 <span>Default: <strong>{inv.defaultDurationMonths} months</strong></span>
-                <span>Illustrative Rate: <strong>{inv.illustrativeRatePercent}%</strong></span>
+                <span>Target Rate: <strong>{inv.illustrativeRatePercent}%</strong></span>
               </div>
             </div>
           ))}
         </div>
 
         <div className="lg:col-span-6">
-          <div className="rounded-2xl bg-white border border-[#E2E8F0] p-6 sm:p-8">
-            <h2 className="text-xl font-bold text-[#0F172A]">Submit Investment Enquiry</h2>
-            <p className="mt-1 text-sm text-[#64748B]">
-              Enquiries automatically enter the CRM under enquiry type <strong>Investment</strong>.
+          <div className="pge-card p-6 sm:p-8">
+            <h2 className="text-xl font-bold text-[#0B1530]">Submit Investment Enquiry</h2>
+            <p className="mt-1 text-sm text-[#667085]">
+              Submit your investment goals and our advisory desk will follow up with available allocations.
             </p>
 
             {enquiryRef ? (
-              <div className="mt-6 rounded-xl bg-[#F0FDF4] border border-[#10B981]/30 p-6 text-center">
-                <CheckCircle2 className="w-9 h-9 text-[#047857] mx-auto mb-2" />
-                <h3 className="text-base font-bold text-[#064E3B]">Investment Enquiry Recorded</h3>
+              <div className="mt-6 rounded-xl bg-[#EBF1FF] border border-[#C7D7FE] p-6 text-center">
+                <CheckCircle2 className="w-9 h-9 text-[#2F6BFF] mx-auto mb-2" />
+                <h3 className="text-base font-bold text-[#0B1530]">Investment Enquiry Recorded</h3>
                 <p className="mt-1 text-sm">Reference: <span className="font-mono font-semibold">{enquiryRef}</span></p>
                 <Button variant="outline" className="mt-4" onClick={() => setEnquiryRef(null)}>Submit Another</Button>
               </div>

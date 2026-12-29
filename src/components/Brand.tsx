@@ -10,8 +10,8 @@ export function BrandLogo({
   return (
     <span className="inline-flex items-center gap-2.5 whitespace-nowrap shrink-0">
       <svg
-        width={compact ? 28 : 34}
-        height={compact ? 28 : 34}
+        width={compact ? 30 : 36}
+        height={compact ? 30 : 36}
         viewBox="0 0 40 40"
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
@@ -21,37 +21,54 @@ export function BrandLogo({
         <rect
           width="40"
           height="40"
-          rx="10"
-          fill={light ? 'rgba(209, 250, 229, 0.16)' : '#064E3B'}
+          rx="11"
+          fill={light ? 'rgba(47, 107, 255, 0.20)' : '#0B1530'}
+          stroke={light ? 'rgba(147, 197, 253, 0.28)' : 'rgba(47, 107, 255, 0.18)'}
+          strokeWidth="1"
         />
         <path
-          d="M9 21.5L20 12L31 21.5"
-          stroke={light ? '#D1FAE5' : '#10B981'}
-          strokeWidth="2.8"
+          d="M8.5 21.2L20 11L31.5 21.2"
+          stroke="#2F6BFF"
+          strokeWidth="2.9"
           strokeLinecap="round"
           strokeLinejoin="round"
         />
         <path
-          d="M14 20.5V29H26V20.5"
+          d="M13.5 20V29.2H26.5V20"
           stroke="#FFFFFF"
+          strokeWidth="2.3"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <path
+          d="M20 29.2V23.4H20.01"
+          stroke={light ? '#93C5FD' : '#60A5FA'}
           strokeWidth="2.4"
           strokeLinecap="round"
-          strokeLinejoin="round"
         />
         <path
-          d="M20 29V23.5C20 22.1 21.3 21 22.8 21C22.8 22.8 21.6 24.4 20 24.4C18.4 24.4 17.2 22.8 17.2 21C18.7 21 20 22.1 20 23.5"
-          stroke={light ? '#6EE7B7' : '#D1FAE5'}
-          strokeWidth="1.9"
+          d="M17.5 29.2V23.5C17.5 22.95 17.95 22.5 18.5 22.5H21.5C22.05 22.5 22.5 22.95 22.5 23.5V29.2"
+          stroke={light ? '#93C5FD' : '#60A5FA'}
+          strokeWidth="1.7"
           strokeLinecap="round"
           strokeLinejoin="round"
         />
       </svg>
-      <span
-        className={`font-[var(--font-display)] font-bold tracking-tight ${
-          compact ? 'text-base' : 'text-[17px]'
-        } ${light ? 'text-white' : 'text-[#064E3B]'}`}
-      >
-        Pinnacle Garden Estate
+      <span className="flex flex-col leading-none">
+        <span
+          className={`font-[var(--font-display)] font-bold tracking-tight ${
+            compact ? 'text-[15px]' : 'text-[17px]'
+          } ${light ? 'text-white' : 'text-[#0B1530]'}`}
+        >
+          Pinnacle Gardens
+        </span>
+        <span
+          className={`text-[9.5px] font-semibold tracking-[0.18em] uppercase mt-0.5 ${
+            light ? 'text-[#93C5FD]' : 'text-[#2F6BFF]'
+          }`}
+        >
+          Estate · Ikeja
+        </span>
       </span>
     </span>
   );

@@ -12,17 +12,19 @@ export function Button({
   size?: 'sm' | 'md' | 'lg';
 }) {
   const base =
-    'inline-flex items-center justify-center gap-2 font-medium rounded-xl transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#047857]/40';
+    'inline-flex items-center justify-center gap-2 font-semibold rounded-xl transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2F6BFF]/35';
   const sizes = {
     sm: 'px-3.5 py-2 text-xs',
     md: 'px-5 py-2.5 text-sm',
-    lg: 'px-6 py-3.5 text-sm font-semibold',
+    lg: 'px-6 py-3.5 text-sm',
   };
   const variants = {
-    primary: 'bg-[#064E3B] text-white hover:bg-[#047857] shadow-xs',
-    secondary: 'bg-[#D1FAE5] text-[#064E3B] hover:bg-[#A7F3D0]',
-    outline: 'bg-white text-[#064E3B] border border-[#064E3B]/20 hover:border-[#047857] hover:bg-[#F0FDF4]',
-    ghost: 'text-[#0F172A] hover:bg-[#D1FAE5]/40',
+    primary:
+      'bg-[#2F6BFF] text-white hover:bg-[#1E56E0] shadow-[0_6px_18px_-8px_rgba(47,107,255,0.65)] active:translate-y-px',
+    secondary: 'bg-[#0B1530] text-white hover:bg-[#152447]',
+    outline:
+      'bg-white text-[#0B1530] border border-[rgba(47,107,255,0.22)] hover:border-[#2F6BFF] hover:bg-[#F3F6FC] hover:text-[#2F6BFF]',
+    ghost: 'text-[#172033] hover:bg-[#EBF1FF] hover:text-[#0B1530]',
     danger: 'bg-red-600 text-white hover:bg-red-700',
   };
   return <button className={`${base} ${sizes[size]} ${variants[variant]} ${className}`} {...props} />;
@@ -36,7 +38,7 @@ export function FieldLabel({
   required?: boolean;
 }) {
   return (
-    <label className="block text-xs font-medium text-[#334155] mb-1.5">
+    <label className="block text-xs font-semibold text-[#344054] mb-1.5">
       {children}
       {required && <span className="text-red-600 ml-0.5">*</span>}
     </label>
@@ -47,7 +49,7 @@ export function TextInput(props: React.InputHTMLAttributes<HTMLInputElement>) {
   return (
     <input
       {...props}
-      className={`w-full rounded-xl border border-[#E2E8F0] bg-white px-3.5 py-2.5 text-sm text-[#0F172A] placeholder:text-[#94A3B8] transition-colors focus:border-[#047857] focus:outline-none focus:ring-2 focus:ring-[#10B981]/20 disabled:bg-slate-50 ${props.className || ''}`}
+      className={`w-full rounded-xl border border-[#DCE5F4] bg-white px-3.5 py-2.5 text-sm text-[#172033] placeholder:text-[#98A2B3] transition-colors focus:border-[#2F6BFF] focus:outline-none focus:ring-2 focus:ring-[#2F6BFF]/18 disabled:bg-[#F3F6FC] disabled:text-[#667085] ${props.className || ''}`}
     />
   );
 }
@@ -56,7 +58,7 @@ export function SelectInput(props: React.SelectHTMLAttributes<HTMLSelectElement>
   return (
     <select
       {...props}
-      className={`w-full rounded-xl border border-[#E2E8F0] bg-white px-3.5 py-2.5 text-sm text-[#0F172A] transition-colors focus:border-[#047857] focus:outline-none focus:ring-2 focus:ring-[#10B981]/20 ${props.className || ''}`}
+      className={`w-full rounded-xl border border-[#DCE5F4] bg-white px-3.5 py-2.5 text-sm text-[#172033] transition-colors focus:border-[#2F6BFF] focus:outline-none focus:ring-2 focus:ring-[#2F6BFF]/18 disabled:bg-[#F3F6FC] ${props.className || ''}`}
     />
   );
 }
@@ -65,7 +67,7 @@ export function TextAreaInput(props: React.TextareaHTMLAttributes<HTMLTextAreaEl
   return (
     <textarea
       {...props}
-      className={`w-full rounded-xl border border-[#E2E8F0] bg-white px-3.5 py-2.5 text-sm text-[#0F172A] placeholder:text-[#94A3B8] transition-colors focus:border-[#047857] focus:outline-none focus:ring-2 focus:ring-[#10B981]/20 ${props.className || ''}`}
+      className={`w-full rounded-xl border border-[#DCE5F4] bg-white px-3.5 py-2.5 text-sm text-[#172033] placeholder:text-[#98A2B3] transition-colors focus:border-[#2F6BFF] focus:outline-none focus:ring-2 focus:ring-[#2F6BFF]/18 disabled:bg-[#F3F6FC] ${props.className || ''}`}
     />
   );
 }
@@ -80,20 +82,18 @@ export function StatusText({ status }: { status: string }) {
         'paid',
         'verified',
         'completed',
-        'active',
         'approved',
         'scheduled',
         'confirmed by ceo',
       ].includes(s)
     ) {
-      return 'text-[#047857] bg-[#D1FAE5]/75';
+      return 'text-[#067647] bg-[#ECFDF3] border border-[#ABEFC6]';
     }
-    if (['retained'].includes(s)) {
-      return 'text-sky-800 bg-sky-50';
+    if (['active', 'retained', 'new', 'available'].includes(s)) {
+      return 'text-[#1E56E0] bg-[#EBF1FF] border border-[#C7D7FE]';
     }
     if (
       [
-        'new',
         'requested',
         'pending',
         'pending review',
@@ -108,9 +108,10 @@ export function StatusText({ status }: { status: string }) {
         'rescheduled',
         'reserved',
         'on leave',
+        'under review',
       ].includes(s)
     ) {
-      return 'text-amber-800 bg-amber-50';
+      return 'text-[#B54708] bg-[#FFFAEB] border border-[#FEDF89]';
     }
     if (
       [
@@ -126,13 +127,13 @@ export function StatusText({ status }: { status: string }) {
         'deleted',
       ].includes(s)
     ) {
-      return 'text-red-700 bg-red-50';
+      return 'text-[#B42318] bg-[#FEF3F2] border border-[#FECDCA]';
     }
-    return 'text-[#475569] bg-slate-100';
+    return 'text-[#475467] bg-[#F2F4F7] border border-[#E4E7EC]';
   })();
 
   return (
-    <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium whitespace-nowrap ${tone}`}>
+    <span className={`inline-flex items-center px-2.5 py-0.5 rounded-lg text-[11px] font-semibold whitespace-nowrap ${tone}`}>
       {status}
     </span>
   );
@@ -169,7 +170,7 @@ export function Modal({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="fixed inset-0 z-[80] flex items-center justify-center bg-[#064E3B]/45 backdrop-blur-xs p-3 sm:p-5 overflow-y-auto"
+          className="fixed inset-0 z-[80] flex items-center justify-center bg-[#0B1530]/55 backdrop-blur-xs p-3 sm:p-5 overflow-y-auto"
           onClick={onClose}
         >
           <motion.div
@@ -178,18 +179,18 @@ export function Modal({
             exit={{ opacity: 0, y: 10, scale: 0.98 }}
             transition={{ duration: 0.18 }}
             onClick={(e) => e.stopPropagation()}
-            className={`w-full ${maxWidth} rounded-2xl bg-white shadow-2xl border border-[#E2E8F0] max-h-[92vh] flex flex-col`}
+            className={`w-full ${maxWidth} rounded-2xl bg-white shadow-[0_24px_60px_-20px_rgba(11,21,48,0.38)] border border-[rgba(47,107,255,0.16)] max-h-[92vh] flex flex-col`}
           >
-            <div className="flex items-start justify-between gap-4 px-6 py-4 border-b border-[#E2E8F0] shrink-0">
+            <div className="flex items-start justify-between gap-4 px-6 py-4 border-b border-[#E5ECF6] shrink-0">
               <div>
-                <h2 className="text-lg font-semibold text-[#0F172A]">{title}</h2>
-                {subtitle && <p className="text-xs text-[#64748B] mt-0.5">{subtitle}</p>}
+                <h2 className="text-lg font-bold text-[#0B1530]">{title}</h2>
+                {subtitle && <p className="text-xs text-[#667085] mt-0.5">{subtitle}</p>}
               </div>
               <button
                 type="button"
                 aria-label="Close dialog"
                 onClick={onClose}
-                className="p-1.5 rounded-lg text-[#64748B] hover:text-[#0F172A] hover:bg-slate-100 transition-colors cursor-pointer"
+                className="p-1.5 rounded-lg text-[#667085] hover:text-[#0B1530] hover:bg-[#F3F6FC] transition-colors cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -216,10 +217,10 @@ export function SafeImage({
   if (failed || !src) {
     return (
       <div
-        className={`flex flex-col items-center justify-center bg-gradient-to-br from-[#D1FAE5] via-[#F0FDF4] to-[#E2E8F0] text-[#064E3B] ${className}`}
+        className={`flex flex-col items-center justify-center bg-gradient-to-br from-[#0B1530] via-[#152447] to-[#2F6BFF]/85 text-white ${className}`}
       >
-        <Building2 className="w-9 h-9 opacity-60" />
-        <span className="mt-2 text-xs font-medium text-[#047857] px-3 text-center line-clamp-2">
+        <Building2 className="w-9 h-9 opacity-75" />
+        <span className="mt-2 text-xs font-medium text-white/85 px-3 text-center line-clamp-2">
           {alt}
         </span>
       </div>
@@ -247,12 +248,12 @@ export function EmptyState({
   action?: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col items-center justify-center text-center py-12 px-6 rounded-2xl border border-dashed border-[#CBD5E1] bg-white/70">
-      <div className="w-12 h-12 rounded-xl bg-[#D1FAE5] text-[#064E3B] flex items-center justify-center mb-3">
+    <div className="flex flex-col items-center justify-center text-center py-12 px-6 rounded-2xl border border-dashed border-[#C7D7FE] bg-white/85">
+      <div className="w-12 h-12 rounded-xl bg-[#EBF1FF] text-[#2F6BFF] flex items-center justify-center mb-3">
         <Building2 className="w-6 h-6" />
       </div>
-      <h3 className="text-base font-semibold text-[#0F172A]">{title}</h3>
-      <p className="mt-1 text-sm text-[#64748B] max-w-md">{description}</p>
+      <h3 className="text-base font-bold text-[#0B1530]">{title}</h3>
+      <p className="mt-1 text-sm text-[#667085] max-w-md">{description}</p>
       {action && <div className="mt-5">{action}</div>}
     </div>
   );
@@ -263,7 +264,7 @@ export function AnimatedNumber({ value, prefix = '', suffix = '' }: { value: num
 
   useEffect(() => {
     const start = performance.now();
-    const duration = 550;
+    const duration = 520;
     let raf = 0;
 
     const tick = (now: number) => {
@@ -291,31 +292,32 @@ export function KpiCard({
   value,
   hint,
   icon,
-  tone = 'emerald',
+  tone = 'blue',
 }: {
   label: string;
   value: React.ReactNode;
   hint?: string;
   icon: React.ReactNode;
-  tone?: 'emerald' | 'blue' | 'amber' | 'rose' | 'slate';
+  tone?: 'emerald' | 'blue' | 'navy' | 'amber' | 'rose' | 'slate';
 }) {
   const iconBg = {
-    emerald: 'bg-[#D1FAE5] text-[#064E3B]',
-    blue: 'bg-sky-100 text-sky-800',
-    amber: 'bg-amber-100 text-amber-800',
-    rose: 'bg-rose-100 text-rose-800',
-    slate: 'bg-slate-100 text-slate-700',
+    blue: 'bg-[#EBF1FF] text-[#2F6BFF]',
+    navy: 'bg-[#0B1530] text-white',
+    emerald: 'bg-[#ECFDF3] text-[#067647]',
+    amber: 'bg-[#FFFAEB] text-[#B54708]',
+    rose: 'bg-[#FEF3F2] text-[#B42318]',
+    slate: 'bg-[#F2F4F7] text-[#344054]',
   }[tone];
 
   return (
-    <div className="rounded-2xl bg-white border border-[#E2E8F0] p-5 transition-transform duration-150 hover:-translate-y-0.5">
+    <div className="rounded-2xl bg-white border border-[rgba(47,107,255,0.14)] shadow-[0_8px_24px_-16px_rgba(11,21,48,0.18)] p-5 transition-all duration-150 hover:-translate-y-0.5 hover:shadow-[0_14px_30px_-16px_rgba(11,21,48,0.22)]">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-xs font-medium text-[#64748B] truncate">{label}</p>
-          <p className="mt-2 text-2xl font-bold text-[#0F172A] tabular-nums tracking-tight">
+          <p className="text-xs font-semibold text-[#667085] truncate">{label}</p>
+          <p className="mt-2 text-2xl font-bold text-[#0B1530] tabular-nums tracking-tight">
             {value}
           </p>
-          {hint && <p className="mt-1 text-xs text-[#64748B]">{hint}</p>}
+          {hint && <p className="mt-1 text-xs text-[#667085]">{hint}</p>}
         </div>
         <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${iconBg}`}>
           {icon}

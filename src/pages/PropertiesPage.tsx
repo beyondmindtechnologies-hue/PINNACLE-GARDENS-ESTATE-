@@ -81,24 +81,26 @@ export function PropertiesPage() {
   return (
     <CustomerLayout whatsappNumber={config?.settings.whatsappNumber}>
       {/* Compact Property Hero Banner */}
-      <section className="relative bg-[#064E3B] text-white overflow-hidden">
+      <section className="relative bg-[#0B1530] text-white overflow-hidden">
         <img
           src={BANNER_IMG}
-          alt="Pinnacle Garden Estate homes"
+          alt="Pinnacle Gardens Estate homes"
           referrerPolicy="no-referrer"
-          className="absolute inset-0 w-full h-full object-cover opacity-30"
+          className="absolute inset-0 w-full h-full object-cover opacity-32"
         />
         <div
           aria-hidden="true"
-          className="absolute inset-0 bg-gradient-to-r from-[#064E3B]/95 via-[#064E3B]/80 to-[#064E3B]/45"
+          className="absolute inset-0 bg-gradient-to-r from-[#0B1530]/94 via-[#0B1530]/78 to-[#0B1530]/42"
         />
-        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-16">
-          <p className="text-xs font-semibold text-[#6EE7B7] mb-2">Customer Property Portal</p>
+        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-12">
+          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#93C5FD] mb-2">
+            Pinnacle Gardens Estate
+          </p>
           <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight max-w-2xl">
-            Explore Our Properties in Ikeja, Lagos
+            Explore Properties in Ikeja
           </h1>
-          <p className="mt-3 text-sm sm:text-base text-[#D1FAE5]/90 max-w-xl leading-relaxed">
-            Browse residential homes, serviced land, annual rentals, and investment opportunities across Phase 1, Phase 2, and Phase 3. No registration required.
+          <p className="mt-2.5 text-sm sm:text-base text-[#E2E8F0] max-w-xl leading-relaxed">
+            Discover homes, serviced residential land, rentals and investment opportunities across Phase 1, Phase 2, and Phase 3.
           </p>
 
           {/* Search bar querying live backend */}
@@ -107,25 +109,25 @@ export function PropertiesPage() {
               e.preventDefault();
               fetchProperties();
             }}
-            className="mt-7 max-w-3xl bg-white rounded-2xl p-2 flex flex-col sm:flex-row gap-2 shadow-xl shadow-black/15"
+            className="mt-6 max-w-3xl bg-white rounded-2xl p-2 flex flex-col sm:flex-row gap-2 shadow-[0_18px_40px_-18px_rgba(11,21,48,0.45)]"
           >
             <div className="flex-1 flex items-center gap-2.5 px-3">
-              <Search className="w-4 h-4 text-[#64748B] shrink-0" />
+              <Search className="w-4 h-4 text-[#667085] shrink-0" />
               <input
                 type="text"
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
                 placeholder="Search by title, phase, type or reference..."
-                className="w-full py-2.5 text-sm text-[#0F172A] placeholder:text-[#94A3B8] focus:outline-none"
+                className="w-full py-2.5 text-sm text-[#172033] placeholder:text-[#98A2B3] focus:outline-none"
               />
             </div>
             <div className="flex gap-2">
               <button
                 type="button"
                 onClick={() => setShowFilters((v) => !v)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-[#E2E8F0] text-xs font-semibold text-[#064E3B] hover:bg-[#F0FDF4] cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-[#DCE5F4] text-xs font-semibold text-[#0B1530] hover:bg-[#F3F6FC] hover:border-[#2F6BFF]/40 cursor-pointer"
               >
-                <SlidersHorizontal className="w-3.5 h-3.5" />
+                <SlidersHorizontal className="w-3.5 h-3.5 text-[#2F6BFF]" />
                 Filters
               </button>
               <Button type="submit" size="md">
@@ -136,20 +138,11 @@ export function PropertiesPage() {
         </div>
       </section>
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 space-y-8">
-        {/* Demo record transparency note */}
-        <div className="rounded-xl bg-[#F0FDF4] border border-[#10B981]/25 px-4 py-3 text-xs text-[#064E3B] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <span>
-            {config?.demoDataNotice ||
-              'Demonstration records are shown for preview purposes. Replace sample inventory with verified Pinnacle Garden Estate listings inside the CEO portal.'}
-          </span>
-          <span className="font-mono font-medium shrink-0">{properties.length} listing{properties.length === 1 ? '' : 's'}</span>
-        </div>
-
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-7 space-y-8">
         {/* Category segmented controls + advanced filters */}
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-1 p-1 rounded-xl bg-white border border-[#E2E8F0] overflow-x-auto max-w-full">
+            <div className="flex items-center gap-1 p-1 rounded-xl bg-white border border-[rgba(47,107,255,0.14)] overflow-x-auto max-w-full shadow-xs">
               {tabs.map((tab) => {
                 const active = listingType === tab;
                 return (
@@ -164,30 +157,33 @@ export function PropertiesPage() {
                       setSearchParams(next);
                     }}
                     className={`px-4 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                      active ? 'bg-[#064E3B] text-white' : 'text-[#475569] hover:text-[#064E3B]'
+                      active ? 'bg-[#2F6BFF] text-white' : 'text-[#475467] hover:text-[#0B1530]'
                     }`}
                   >
-                    {tab === 'All' ? 'All Properties' : tab === 'Sale' ? 'Houses for Sale' : tab === 'Rent' ? 'For Rent' : tab}
+                    {tab === 'All' ? 'All Properties' : tab === 'Sale' ? 'Buy' : tab === 'Rent' ? 'Rent' : tab}
                   </button>
                 );
               })}
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 overflow-x-auto max-w-full">
               {(['All', 'Phase 1', 'Phase 2', 'Phase 3'] as const).map((p) => (
                 <button
                   key={p}
                   type="button"
                   onClick={() => setPhase(p)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
                     phase === p
-                      ? 'border-[#047857] bg-[#D1FAE5] text-[#064E3B]'
-                      : 'border-[#E2E8F0] bg-white text-[#475569] hover:border-[#047857]/40'
+                      ? 'border-[#2F6BFF]/35 bg-[#EBF1FF] text-[#1E56E0]'
+                      : 'border-[#DCE5F4] bg-white text-[#475467] hover:border-[#2F6BFF]/40'
                   }`}
                 >
                   {p === 'All' ? 'All Phases' : p}
                 </button>
               ))}
+              <span className="hidden sm:inline text-xs font-mono font-medium text-[#667085] pl-1 shrink-0">
+                {properties.length} result{properties.length === 1 ? '' : 's'}
+              </span>
             </div>
           </div>
 
@@ -237,24 +233,24 @@ export function PropertiesPage() {
         {loading ? (
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
             {Array.from({ length: 6 }).map((_, i) => (
-              <div key={i} className="rounded-2xl bg-white border border-[#E2E8F0] overflow-hidden animate-pulse">
-                <div className="aspect-[4/3] bg-slate-200" />
+              <div key={i} className="pge-card overflow-hidden">
+                <div className="aspect-[4/3] pge-skeleton" />
                 <div className="p-5 space-y-3">
-                  <div className="h-4 bg-slate-200 rounded w-3/4" />
-                  <div className="h-3 bg-slate-100 rounded w-1/2" />
-                  <div className="h-6 bg-slate-200 rounded w-2/5" />
+                  <div className="h-4 rounded w-3/4 pge-skeleton" />
+                  <div className="h-3 rounded w-1/2 pge-skeleton" />
+                  <div className="h-6 rounded w-2/5 pge-skeleton" />
                 </div>
               </div>
             ))}
           </div>
         ) : error ? (
-          <div className="rounded-2xl bg-red-50 border border-red-200 p-6 text-sm text-red-700">
+          <div className="rounded-2xl bg-[#FEF3F2] border border-[#FECDCA] p-6 text-sm text-[#B42318]">
             {error}
           </div>
         ) : properties.length === 0 ? (
           <EmptyState
             title="No matching properties found"
-            description="Adjust your search keyword, phase, category, or price filter to view available demonstration listings."
+            description="Adjust your search keyword, phase, category, or price filter to explore available listings."
             action={<Button onClick={() => { setQ(''); setListingType('All'); setPhase('All'); setMinBeds(''); setMaxPrice(''); }}>Clear Filters</Button>}
           />
         ) : (
@@ -265,51 +261,53 @@ export function PropertiesPage() {
                 initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.25, delay: Math.min(idx * 0.03, 0.2) }}
-                className="group rounded-2xl bg-white border border-[#E2E8F0] overflow-hidden flex flex-col transition-all duration-200 hover:-translate-y-1 hover:shadow-lg hover:shadow-[#064E3B]/8"
+                className="group pge-card pge-card-hover overflow-hidden flex flex-col"
               >
-                <Link to={`/properties/${prop.id}`} className="relative aspect-[4/3] overflow-hidden bg-slate-100 block">
+                <Link to={`/properties/${prop.id}`} className="relative aspect-[4/3] overflow-hidden bg-[#E5ECF6] block">
                   <SafeImage
                     src={prop.images[0]}
                     alt={prop.title}
-                    className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                    className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
                   />
+                  <span className="absolute top-3 left-3 px-2.5 py-1 rounded-lg bg-[#0B1530]/82 backdrop-blur-xs text-white text-[11px] font-semibold">
+                    {prop.listingType === 'Sale' ? 'For Sale' : prop.listingType === 'Rent' ? 'For Rent' : prop.listingType}
+                  </span>
                 </Link>
 
                 <div className="p-5 flex-1 flex flex-col">
-                  <div className="flex items-center justify-between gap-2 text-xs text-[#64748B] mb-1.5">
-                    <span>{prop.listingType} · {prop.phase}</span>
-                    {prop.isDemoRecord && <span className="text-[11px] text-amber-700 font-medium">Demo</span>}
-                  </div>
+                  <p className="text-xs font-medium text-[#667085] mb-1.5">
+                    {prop.propertyType} · {prop.phase}
+                  </p>
 
-                  <Link to={`/properties/${prop.id}`} className="text-base font-bold text-[#0F172A] hover:text-[#047857] transition-colors line-clamp-1">
+                  <Link to={`/properties/${prop.id}`} className="text-base font-bold text-[#0B1530] hover:text-[#2F6BFF] transition-colors line-clamp-1">
                     {prop.title}
                   </Link>
 
-                  <p className="mt-1 flex items-center gap-1 text-xs text-[#64748B]">
-                    <MapPin className="w-3.5 h-3.5 text-[#047857] shrink-0" />
+                  <p className="mt-1 flex items-center gap-1.5 text-xs text-[#667085]">
+                    <MapPin className="w-3.5 h-3.5 text-[#2F6BFF] shrink-0" />
                     <span className="truncate">{prop.location}</span>
                   </p>
 
-                  <p className="mt-3 text-xl font-extrabold text-[#064E3B] tabular-nums tracking-tight">
+                  <p className="mt-3 text-xl font-extrabold text-[#0B1530] tabular-nums tracking-tight">
                     {formatNaira(prop.price)}
-                    {prop.pricePeriod === 'per year' && <span className="text-xs font-medium text-[#64748B]"> / year</span>}
+                    {prop.pricePeriod === 'per year' && <span className="text-xs font-medium text-[#667085]"> / year</span>}
                   </p>
 
-                  <div className="mt-3 pt-3 border-t border-[#F1F5F9] flex items-center gap-4 text-xs text-[#475569] tabular-nums">
+                  <div className="mt-3 pt-3 border-t border-[#EDF2F9] flex items-center gap-4 text-xs text-[#475467] tabular-nums">
                     {prop.bedrooms != null && (
                       <span className="inline-flex items-center gap-1">
-                        <BedDouble className="w-3.5 h-3.5 text-[#64748B]" />
+                        <BedDouble className="w-3.5 h-3.5 text-[#2F6BFF]" />
                         {prop.bedrooms} Bed
                       </span>
                     )}
                     {prop.bathrooms != null && (
                       <span className="inline-flex items-center gap-1">
-                        <Bath className="w-3.5 h-3.5 text-[#64748B]" />
+                        <Bath className="w-3.5 h-3.5 text-[#2F6BFF]" />
                         {prop.bathrooms} Bath
                       </span>
                     )}
                     <span className="inline-flex items-center gap-1">
-                      <Maximize2 className="w-3.5 h-3.5 text-[#64748B]" />
+                      <Maximize2 className="w-3.5 h-3.5 text-[#2F6BFF]" />
                       {prop.plotSizeSqm} m²
                     </span>
                   </div>
@@ -317,7 +315,7 @@ export function PropertiesPage() {
                   <div className="mt-auto pt-4 flex items-center gap-2">
                     <Link
                       to={`/properties/${prop.id}`}
-                      className="flex-1 inline-flex items-center justify-center px-3.5 py-2.5 rounded-xl border border-[#E2E8F0] text-xs font-semibold text-[#0F172A] hover:border-[#047857] hover:text-[#064E3B] transition-colors"
+                      className="flex-1 inline-flex items-center justify-center px-3.5 py-2.5 rounded-xl border border-[rgba(47,107,255,0.2)] text-xs font-semibold text-[#0B1530] hover:border-[#2F6BFF] hover:text-[#2F6BFF] hover:bg-[#F3F6FC] transition-colors"
                     >
                       View Details
                     </Link>
@@ -333,14 +331,14 @@ export function PropertiesPage() {
 
         {/* Buy Land Now / Instalment Plan Calculator Section */}
         {activeCalcProp && (
-          <section className="rounded-3xl bg-white border border-[#E2E8F0] overflow-hidden grid lg:grid-cols-12">
+          <section className="rounded-3xl bg-white border border-[rgba(47,107,255,0.14)] shadow-[0_12px_36px_-22px_rgba(11,21,48,0.22)] overflow-hidden grid lg:grid-cols-12">
             <div className="lg:col-span-7 p-6 sm:p-8 lg:p-10">
-              <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#047857] mb-2">
+              <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#2F6BFF] mb-2">
                 <Calculator className="w-4 h-4" />
-                Buy Land Now · Payment Plan Estimator
+                Payment Plan Estimator
               </div>
-              <h2 className="text-2xl font-bold text-[#0F172A]">Estimate Your Instalment Schedule</h2>
-              <p className="mt-2 text-sm text-[#64748B] max-w-xl">
+              <h2 className="text-2xl font-bold text-[#0B1530]">Estimate Your Instalment Schedule</h2>
+              <p className="mt-2 text-sm text-[#667085] max-w-xl">
                 Select a property and preferred initial deposit to calculate the remaining balance and estimated equal monthly instalments. All plans require official management approval.
               </p>
 
@@ -364,7 +362,7 @@ export function PropertiesPage() {
                     step={5}
                     value={depositPct}
                     onChange={(e) => setDepositPct(Number(e.target.value))}
-                    className="w-full accent-[#047857] mt-2"
+                    className="w-full accent-[#2F6BFF] mt-2"
                   />
                 </div>
                 <div>
@@ -384,40 +382,40 @@ export function PropertiesPage() {
                 </Button>
                 <Link
                   to="/consultation"
-                  className="inline-flex items-center justify-center px-5 py-2.5 rounded-xl border border-[#E2E8F0] text-sm font-medium text-[#0F172A] hover:bg-[#F0FDF4]"
+                  className="inline-flex items-center justify-center px-5 py-2.5 rounded-xl border border-[rgba(47,107,255,0.22)] text-sm font-semibold text-[#0B1530] hover:bg-[#F3F6FC] hover:text-[#2F6BFF] transition-colors"
                 >
                   Book Consultation
                 </Link>
               </div>
             </div>
 
-            <div className="lg:col-span-5 bg-[#064E3B] text-white p-6 sm:p-8 lg:p-10 flex flex-col justify-center">
-              <p className="text-xs font-medium text-[#6EE7B7]">Estimated Equal Monthly Instalment</p>
+            <div className="lg:col-span-5 bg-[#0B1530] text-white p-6 sm:p-8 lg:p-10 flex flex-col justify-center">
+              <p className="text-xs font-semibold uppercase tracking-wider text-[#93C5FD]">Estimated Monthly Instalment</p>
               <p className="mt-2 text-3xl sm:text-4xl font-extrabold tabular-nums">
                 {formatNaira(monthlyInstalment)}
-                <span className="text-sm font-normal text-[#D1FAE5]/80"> / month</span>
+                <span className="text-sm font-normal text-[#CBD5E1]"> / month</span>
               </p>
 
               <div className="mt-6 pt-6 border-t border-white/15 space-y-3 text-sm tabular-nums">
                 <div className="flex justify-between">
-                  <span className="text-[#D1FAE5]/80">Property Price</span>
+                  <span className="text-[#CBD5E1]">Property Price</span>
                   <span className="font-semibold">{formatNaira(activeCalcProp.price)}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-[#D1FAE5]/80">Initial Deposit ({depositPct}%)</span>
+                  <span className="text-[#CBD5E1]">Initial Deposit ({depositPct}%)</span>
                   <span className="font-semibold">{formatNaira(initialDeposit)}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-[#D1FAE5]/80">Remaining Balance</span>
+                  <span className="text-[#CBD5E1]">Remaining Balance</span>
                   <span className="font-semibold">{formatNaira(remainingBalance)}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-[#D1FAE5]/80">Duration</span>
+                  <span className="text-[#CBD5E1]">Duration</span>
                   <span className="font-semibold">{calcMonths} Months</span>
                 </div>
               </div>
-              <p className="mt-5 text-[11px] text-[#D1FAE5]/70">
-                Illustrative calculation: Remaining Balance = Price − Deposit; Monthly Instalment = Balance ÷ Months. No live payment is charged here.
+              <p className="mt-5 text-[11px] text-[#94A3B8]">
+                Illustrative calculation only. Final payment terms are confirmed by management prior to allocation.
               </p>
             </div>
           </section>
@@ -430,11 +428,11 @@ export function PropertiesPage() {
             { phase: 'Phase 2', desc: 'Balanced family terrace units, serviced 600 sqm residential plots, and commercial frontage parcels.' },
             { phase: 'Phase 3', desc: 'Expanding green corridor featuring accessible plot sizes, off-plan apartments, and long-term investment land.' },
           ].map((item) => (
-            <div key={item.phase} className="rounded-2xl bg-white border border-[#E2E8F0] p-6 flex flex-col justify-between">
+            <div key={item.phase} className="pge-card p-6 flex flex-col justify-between">
               <div>
                 <StatusText status={item.phase} />
-                <h3 className="mt-3 text-lg font-bold text-[#0F172A]">Pinnacle {item.phase}</h3>
-                <p className="mt-2 text-sm text-[#64748B] leading-relaxed">{item.desc}</p>
+                <h3 className="mt-3 text-lg font-bold text-[#0B1530]">Pinnacle {item.phase}</h3>
+                <p className="mt-2 text-sm text-[#667085] leading-relaxed">{item.desc}</p>
               </div>
               <button
                 type="button"
@@ -442,7 +440,7 @@ export function PropertiesPage() {
                   setPhase(item.phase as 'Phase 1' | 'Phase 2' | 'Phase 3');
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
-                className="mt-5 text-left text-xs font-semibold text-[#047857] hover:underline cursor-pointer"
+                className="mt-5 text-left text-xs font-semibold text-[#2F6BFF] hover:underline cursor-pointer"
               >
                 Filter {item.phase} listings →
               </button>

@@ -439,7 +439,7 @@ export function StaffPortal() {
           <button
             type="button"
             onClick={() => setSection('notifications')}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#D1FAE5] text-[#064E3B] text-xs font-semibold cursor-pointer hover:bg-[#A7F3D0]"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#EBF1FF] text-[#0B1530] text-xs font-semibold cursor-pointer hover:bg-[#BFDBFE]"
             aria-label="Open notifications"
           >
             <Bell className="w-3.5 h-3.5" />
@@ -453,21 +453,21 @@ export function StaffPortal() {
       }
     >
       {loading && !data ? (
-        <div className="h-64 rounded-2xl bg-white border border-[#E2E8F0] animate-pulse" />
+        <div className="h-64 rounded-2xl pge-skeleton border border-[rgba(47,107,255,0.14)]" />
       ) : (
         <div className="space-y-6">
           {section === 'dashboard' && (
             <>
               {/* Staff Welcome Section */}
-              <div className="rounded-2xl bg-[#064E3B] text-white p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4">
+              <div className="rounded-3xl bg-gradient-to-r from-[#0B1530] via-[#132247] to-[#1D3B8B] text-white p-5 sm:p-6 shadow-[0_16px_38px_-20px_rgba(11,21,48,0.5)] flex flex-wrap items-center justify-between gap-4">
                 <div className="flex items-center gap-4 min-w-0">
-                  <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-[#10B981]/25 border border-[#6EE7B7]/40 flex items-center justify-center text-lg font-bold text-[#F0FDF4] shrink-0">
+                  <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-[#2F6BFF]/25 border border-[#93C5FD]/40 flex items-center justify-center text-lg font-bold text-[#F3F6FC] shrink-0">
                     {getInitials(user?.fullName)}
                   </div>
                   <div className="min-w-0">
-                    <p className="text-xs text-[#6EE7B7] font-semibold">Welcome back</p>
+                    <p className="text-xs text-[#93C5FD] font-semibold">Welcome back</p>
                     <h2 className="text-xl sm:text-2xl font-bold truncate">{user?.fullName}</h2>
-                    <p className="text-xs text-[#D1FAE5]/85 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    <p className="text-xs text-[#EBF1FF]/85 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
                       <span className="font-mono">{user?.staffId || 'STAFF'}</span>
                       <span>·</span>
                       <span>{user?.jobPosition || 'Sales Officer'}</span>
@@ -477,7 +477,7 @@ export function StaffPortal() {
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="px-3 py-1 rounded-lg bg-white/10 text-xs font-semibold text-[#F0FDF4]">
+                  <span className="px-3 py-1 rounded-lg bg-white/10 text-xs font-semibold text-[#F3F6FC]">
                     {user?.employmentStatus || 'Active'}
                   </span>
                   <Button
@@ -572,7 +572,7 @@ export function StaffPortal() {
                     <button
                       type="button"
                       onClick={() => setSection('leads')}
-                      className="text-xs font-semibold text-[#047857] hover:underline cursor-pointer"
+                      className="text-xs font-semibold text-[#2F6BFF] hover:underline cursor-pointer"
                     >
                       View All
                     </button>
@@ -593,7 +593,7 @@ export function StaffPortal() {
                         <div
                           key={lead.id}
                           onClick={() => setSelectedLead(lead)}
-                          className="py-3 flex items-center justify-between gap-3 hover:bg-[#F8FAF9] px-2 -mx-2 rounded-lg cursor-pointer"
+                          className="py-3 flex items-center justify-between gap-3 hover:bg-[#F3F6FC] px-2 -mx-2 rounded-lg cursor-pointer"
                         >
                           <div className="min-w-0">
                             <p className="text-sm font-semibold text-[#0F172A] truncate">{lead.customerName}</p>
@@ -614,7 +614,7 @@ export function StaffPortal() {
                     <button
                       type="button"
                       onClick={() => setSection('follow-up-reports')}
-                      className="text-xs font-semibold text-[#047857] hover:underline cursor-pointer"
+                      className="text-xs font-semibold text-[#2F6BFF] hover:underline cursor-pointer"
                     >
                       View All
                     </button>
@@ -630,7 +630,7 @@ export function StaffPortal() {
                         <div
                           key={r.id}
                           onClick={() => setViewingReport(r)}
-                          className="flex items-center justify-between gap-3 rounded-xl border border-[#E2E8F0] px-3.5 py-2.5 hover:bg-[#F8FAF9] cursor-pointer"
+                          className="flex items-center justify-between gap-3 rounded-xl border border-[#E2E8F0] px-3.5 py-2.5 hover:bg-[#F3F6FC] cursor-pointer"
                         >
                           <div className="min-w-0">
                             <p className="text-sm font-semibold text-[#0F172A] truncate">
@@ -669,7 +669,7 @@ export function StaffPortal() {
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-sm text-left">
-                  <thead className="bg-[#F8FAF9] text-xs text-[#64748B] border-b border-[#E2E8F0]">
+                  <thead className="bg-[#F3F6FC] text-xs text-[#64748B] border-b border-[#E2E8F0]">
                     <tr>
                       <th className="px-4 py-3 font-semibold">Ref</th>
                       <th className="px-4 py-3 font-semibold">Customer</th>
@@ -690,8 +690,8 @@ export function StaffPortal() {
                       (data?.leads || []).map((l) => {
                         const count = reports.filter((r) => r.leadId === l.id).length;
                         return (
-                          <tr key={l.id} className="hover:bg-[#F8FAF9]">
-                            <td className="px-4 py-3 font-mono text-xs text-[#064E3B] whitespace-nowrap">
+                          <tr key={l.id} className="hover:bg-[#F3F6FC]">
+                            <td className="px-4 py-3 font-mono text-xs text-[#0B1530] whitespace-nowrap">
                               {l.enquiryRef}
                             </td>
                             <td className="px-4 py-3">
@@ -712,14 +712,14 @@ export function StaffPortal() {
                                   setEditingReport(null);
                                   setReportFormLead(l);
                                 }}
-                                className="text-xs font-semibold text-[#064E3B] hover:underline cursor-pointer"
+                                className="text-xs font-semibold text-[#0B1530] hover:underline cursor-pointer"
                               >
                                 Submit Report
                               </button>
                               <button
                                 type="button"
                                 onClick={() => setSelectedLead(l)}
-                                className="text-xs font-semibold text-[#047857] hover:underline cursor-pointer"
+                                className="text-xs font-semibold text-[#2F6BFF] hover:underline cursor-pointer"
                               >
                                 Open
                               </button>
@@ -771,13 +771,13 @@ export function StaffPortal() {
                             <div
                               key={l.id}
                               onClick={() => setSelectedLead(l)}
-                              className="rounded-xl border border-[#E2E8F0] p-3 hover:border-[#10B981] cursor-pointer transition-colors"
+                              className="rounded-xl border border-[#E2E8F0] p-3 hover:border-[#2F6BFF] cursor-pointer transition-colors"
                             >
                               <p className="text-sm font-semibold text-[#0F172A]">{l.customerName}</p>
                               <p className="text-xs text-[#64748B] mt-0.5">
                                 {l.propertyCategory} · {l.phase}
                               </p>
-                              <p className="text-[11px] font-mono text-[#064E3B] mt-1">{l.enquiryRef}</p>
+                              <p className="text-[11px] font-mono text-[#0B1530] mt-1">{l.enquiryRef}</p>
                             </div>
                           ))}
                         </div>
@@ -814,7 +814,7 @@ export function StaffPortal() {
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-sm text-left">
-                  <thead className="bg-[#F8FAF9] text-xs text-[#64748B] border-b border-[#E2E8F0]">
+                  <thead className="bg-[#F3F6FC] text-xs text-[#64748B] border-b border-[#E2E8F0]">
                     <tr>
                       <th className="px-4 py-3">Report ID</th>
                       <th className="px-4 py-3">Customer / Lead</th>
@@ -837,8 +837,8 @@ export function StaffPortal() {
                       filteredReportList(
                         section === 'additional-reports' ? additionalReports : followUpReports
                       ).map((r) => (
-                        <tr key={r.id} className="hover:bg-[#F8FAF9]">
-                          <td className="px-4 py-3 font-mono text-xs text-[#064E3B] whitespace-nowrap">
+                        <tr key={r.id} className="hover:bg-[#F3F6FC]">
+                          <td className="px-4 py-3 font-mono text-xs text-[#0B1530] whitespace-nowrap">
                             {r.reportRef}
                           </td>
                           <td className="px-4 py-3">
@@ -850,7 +850,7 @@ export function StaffPortal() {
                           <td className="px-4 py-3">
                             <StatusText status={r.reviewStatus} />
                             {r.reviewStatus === 'Confirmed by CEO' && r.reviewedByName && (
-                              <p className="text-[11px] text-[#047857] mt-0.5">
+                              <p className="text-[11px] text-[#2F6BFF] mt-0.5">
                                 Verified by {r.reviewedByName}
                               </p>
                             )}
@@ -859,7 +859,7 @@ export function StaffPortal() {
                             <button
                               type="button"
                               onClick={() => setViewingReport(r)}
-                              className="inline-flex items-center gap-1 text-xs font-semibold text-[#047857] hover:underline cursor-pointer"
+                              className="inline-flex items-center gap-1 text-xs font-semibold text-[#2F6BFF] hover:underline cursor-pointer"
                             >
                               <Eye className="w-3.5 h-3.5" /> View
                             </button>
@@ -1019,7 +1019,7 @@ export function StaffPortal() {
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-sm text-left">
-                  <thead className="bg-[#F8FAF9] text-xs text-[#64748B] border-b border-[#E2E8F0]">
+                  <thead className="bg-[#F3F6FC] text-xs text-[#64748B] border-b border-[#E2E8F0]">
                     <tr>
                       <th className="px-4 py-3">Code</th>
                       <th className="px-4 py-3">Name</th>
@@ -1038,7 +1038,7 @@ export function StaffPortal() {
                     ) : (
                       (data?.customers || []).map((c) => (
                         <tr key={c.id}>
-                          <td className="px-4 py-3 font-mono text-xs text-[#064E3B]">{c.customerCode}</td>
+                          <td className="px-4 py-3 font-mono text-xs text-[#0B1530]">{c.customerCode}</td>
                           <td className="px-4 py-3 font-semibold">{c.fullName}</td>
                           <td className="px-4 py-3 tabular-nums text-xs">{c.phone}</td>
                           <td className="px-4 py-3 text-xs">{c.customerType}</td>
@@ -1100,7 +1100,7 @@ export function StaffPortal() {
                         className="flex items-center gap-3 text-left cursor-pointer"
                       >
                         <CheckCircle2
-                          className={`w-5 h-5 ${t.status === 'Completed' ? 'text-[#047857]' : 'text-[#CBD5E1]'}`}
+                          className={`w-5 h-5 ${t.status === 'Completed' ? 'text-[#2F6BFF]' : 'text-[#CBD5E1]'}`}
                         />
                         <div>
                           <p
@@ -1126,7 +1126,7 @@ export function StaffPortal() {
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-sm text-left">
-                  <thead className="bg-[#F8FAF9] text-xs text-[#64748B] border-b border-[#E2E8F0]">
+                  <thead className="bg-[#F3F6FC] text-xs text-[#64748B] border-b border-[#E2E8F0]">
                     <tr>
                       <th className="px-4 py-3">Client</th>
                       <th className="px-4 py-3">Property</th>
@@ -1181,7 +1181,7 @@ export function StaffPortal() {
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-sm text-left">
-                  <thead className="bg-[#F8FAF9] text-xs text-[#64748B] border-b border-[#E2E8F0]">
+                  <thead className="bg-[#F3F6FC] text-xs text-[#64748B] border-b border-[#E2E8F0]">
                     <tr>
                       <th className="px-4 py-3">Ref</th>
                       <th className="px-4 py-3">Customer</th>
@@ -1266,14 +1266,14 @@ export function StaffPortal() {
                       <div
                         key={n.id}
                         className={`rounded-xl border p-4 flex flex-wrap items-start justify-between gap-3 ${
-                          isRead ? 'border-[#E2E8F0] bg-white' : 'border-[#10B981]/40 bg-[#F0FDF4]'
+                          isRead ? 'border-[#E2E8F0] bg-white' : 'border-[#2F6BFF]/40 bg-[#F3F6FC]'
                         }`}
                       >
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2">
                             <p className="text-sm font-semibold text-[#0F172A]">{n.title}</p>
                             {!isRead && (
-                              <span className="text-[11px] font-semibold text-[#047857]">New</span>
+                              <span className="text-[11px] font-semibold text-[#2F6BFF]">New</span>
                             )}
                           </div>
                           <p className="text-xs text-[#475569] mt-1">{n.message}</p>
@@ -1301,7 +1301,7 @@ export function StaffPortal() {
           {section === 'profile' && user && (
             <section className="max-w-xl rounded-2xl bg-white border border-[#E2E8F0] p-6 space-y-6">
               <div className="flex items-center gap-4">
-                <div className="w-12 h-12 rounded-2xl bg-[#D1FAE5] text-[#064E3B] font-bold flex items-center justify-center">
+                <div className="w-12 h-12 rounded-2xl bg-[#EBF1FF] text-[#0B1530] font-bold flex items-center justify-center">
                   {getInitials(user.fullName)}
                 </div>
                 <div>
@@ -1382,9 +1382,9 @@ export function StaffPortal() {
             </div>
 
             {/* Primary Report Actions */}
-            <div className="rounded-xl bg-[#F0FDF4] border border-[#10B981]/30 p-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="rounded-xl bg-[#F3F6FC] border border-[#2F6BFF]/30 p-4 flex flex-wrap items-center justify-between gap-3">
               <div>
-                <p className="text-xs font-semibold text-[#064E3B] uppercase tracking-wider">
+                <p className="text-xs font-semibold text-[#0B1530] uppercase tracking-wider">
                   Follow-up Reporting
                 </p>
                 <p className="text-xs text-[#334155] mt-0.5">
@@ -1414,7 +1414,7 @@ export function StaffPortal() {
             </div>
 
             {selectedLead.notes && (
-              <p className="text-sm text-[#334155] rounded-xl bg-[#F8FAF9] p-3 border border-[#E2E8F0]">
+              <p className="text-sm text-[#334155] rounded-xl bg-[#F3F6FC] p-3 border border-[#E2E8F0]">
                 {selectedLead.notes}
               </p>
             )}
@@ -1437,7 +1437,7 @@ export function StaffPortal() {
                     >
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono text-xs font-semibold text-[#064E3B]">{r.reportRef}</span>
+                          <span className="font-mono text-xs font-semibold text-[#0B1530]">{r.reportRef}</span>
                           <span className="text-xs text-[#64748B]">
                             {r.reportType === 'additional' ? 'Additional' : 'Follow-up'}
                           </span>
@@ -1448,7 +1448,7 @@ export function StaffPortal() {
                           Contact: {r.lastContactedDate} · Submitted {new Date(r.createdAt).toLocaleString('en-NG')}
                         </p>
                         {r.reviewStatus === 'Confirmed by CEO' && (
-                          <p className="mt-1 text-[11px] font-semibold text-[#047857]">
+                          <p className="mt-1 text-[11px] font-semibold text-[#2F6BFF]">
                             CONFIRMED BY CEO — {r.reviewedByName}
                             {r.reviewedAt ? ` (${new Date(r.reviewedAt).toLocaleDateString('en-NG')})` : ''}
                           </p>

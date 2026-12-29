@@ -70,7 +70,7 @@ export function AdminPortal() {
   const meta: Record<string, { title: string; subtitle: string }> = {
     dashboard: { title: 'CEO Dashboard', subtitle: 'Live executive overview powered by backend records' },
     crm: { title: 'CRM Pipeline Board', subtitle: 'Kanban, table, and list views with assignment history' },
-    properties: { title: 'Property Inventory', subtitle: 'Manage listings, phases, availability, and demo record flags' },
+    properties: { title: 'Property Inventory', subtitle: 'Manage listings, phases, availability, and media assets' },
     customers: { title: 'Customer Management', subtitle: 'Central directory of enquiries and buyer histories' },
     inspections: { title: 'Inspection Requests', subtitle: 'Assign staff and confirm requested site visits' },
     payments: { title: 'Sales & Payments', subtitle: 'Verify recorded payments and configure approved plans' },
@@ -114,7 +114,7 @@ export function AdminPortal() {
       }
     >
       {loading && !data ? (
-        <div className="h-72 rounded-2xl bg-white border border-[#E2E8F0] animate-pulse" />
+        <div className="h-72 rounded-2xl pge-skeleton border border-[rgba(47,107,255,0.14)]" />
       ) : data ? (
         <>
           {activeId === 'dashboard' && <AdminOverviewView data={data} onNavigate={navigate} />}

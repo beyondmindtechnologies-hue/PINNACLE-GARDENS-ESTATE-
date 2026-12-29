@@ -12,6 +12,7 @@ import {
   clearRateLimit,
   getClientIp,
   getEnvCeoCredentials,
+  getRateLimitStatus,
   hashPassword,
   isSessionSecretConfigured,
   isTokenRevoked,
@@ -1172,12 +1173,23 @@ const loginSchema = z.object({
   password: z.string().min(1, 'Password is required.').max(128),
 });
 
+const LOGIN_LOCK_MESSAGE = 'Too many failed attempts. Please wait 30 seconds before trying again.';
+const LOGIN_MAX_FAILED_ATTEMPTS = 5;
+const LOGIN_LOCKOUT_MS = 30_000;
+
 app.post('/api/auth/login', async (req, res) => {
   const ip = getClientIp(req);
-  const ipLimit = await checkAndIncrementRateLimit(buildRateKey('login_ip', ip), 15, AUTH_WINDOW_MS);
-  if (!ipLimit.allowed) {
-    res.setHeader('Retry-After', String(ipLimit.retryAfterSec));
-    res.status(429).json({ error: 'Too many login attempts. Please wait a few minutes and try again.' });
+  const ipFailKey = buildRateKey('login_ip_fail', ip);
+
+  // Pre-check IP-wide failure lock without extending the timer
+  const ipStatus = await getRateLimitStatus(ipFailKey);
+  if (!ipStatus.allowed) {
+    res.setHeader('Retry-After', String(ipStatus.retryAfterSec));
+    res.status(429).json({
+      error: LOGIN_LOCK_MESSAGE,
+      retryAfterSec: ipStatus.retryAfterSec,
+      locked: true,
+    });
     return;
   }
 
@@ -1189,18 +1201,52 @@ app.post('/api/auth/login', async (req, res) => {
   const email = parsed.data.email.toLowerCase();
   const password = parsed.data.password;
 
-  const idKey = buildRateKey('login_email', email);
-  const idLimit = await checkAndIncrementRateLimit(idKey, 8, AUTH_WINDOW_MS);
-  if (!idLimit.allowed) {
-    res.setHeader('Retry-After', String(idLimit.retryAfterSec));
-    res.status(429).json({ error: 'Account temporarily rate-limited due to repeated attempts. Try again later.' });
+  const failKey = buildRateKey('login_email_fail', email);
+
+  // Pre-check account-specific failure lock without incrementing or extending the lockout
+  const accountStatus = await getRateLimitStatus(failKey);
+  if (!accountStatus.allowed) {
+    res.setHeader('Retry-After', String(accountStatus.retryAfterSec));
+    res.status(429).json({
+      error: LOGIN_LOCK_MESSAGE,
+      retryAfterSec: accountStatus.retryAfterSec,
+      locked: true,
+    });
     return;
   }
+
+  const recordFailedAttempt = async (message: string) => {
+    const [accountLimit] = await Promise.all([
+      checkAndIncrementRateLimit(
+        failKey,
+        LOGIN_MAX_FAILED_ATTEMPTS - 1,
+        AUTH_WINDOW_MS,
+        LOGIN_LOCKOUT_MS
+      ),
+      checkAndIncrementRateLimit(ipFailKey, 25, AUTH_WINDOW_MS, 60_000),
+    ]);
+    if (!accountLimit.allowed) {
+      const retryAfterSec = accountLimit.retryAfterSec || 30;
+      res.setHeader('Retry-After', String(retryAfterSec));
+      res.status(429).json({
+        error: LOGIN_LOCK_MESSAGE,
+        retryAfterSec,
+        remainingAttempts: 0,
+        locked: true,
+      });
+      return;
+    }
+    res.status(401).json({
+      error: message,
+      remainingAttempts: Math.max(0, LOGIN_MAX_FAILED_ATTEMPTS - accountLimit.attempts),
+      locked: false,
+    });
+  };
 
   // Check env override first (configured secret always overrides fallback)
   const envCeo = getEnvCeoCredentials();
   if (envCeo && email === envCeo.email && safeEqualString(password, envCeo.passcode)) {
-    await clearRateLimit(idKey);
+    await clearRateLimit(failKey);
     const user = envCeoVirtualUser(envCeo.email);
     const token = signSessionToken({ sub: user.id, role: 'ceo', email: user.email, envOverride: true, ver: 1 });
     logAudit({
@@ -1220,7 +1266,7 @@ app.post('/api/auth/login', async (req, res) => {
   const db = getDb();
   const profile = db.profiles.find((p) => p.email.toLowerCase() === email);
   if (!profile || !verifyPassword(password, profile.passwordSalt, profile.passwordHash)) {
-    res.status(401).json({ error: 'Invalid email or password.' });
+    await recordFailedAttempt('Invalid email or password.');
     return;
   }
 
@@ -1237,7 +1283,7 @@ app.post('/api/auth/login', async (req, res) => {
     return;
   }
 
-  await clearRateLimit(idKey);
+  await clearRateLimit(failKey);
   profile.lastLoginAt = new Date().toISOString();
   logAudit({
     actorId: profile.id,
@@ -1266,10 +1312,17 @@ const staffLoginSchema = z.object({
 
 app.post('/api/auth/staff-login', async (req, res) => {
   const ip = getClientIp(req);
-  const ipLimit = await checkAndIncrementRateLimit(buildRateKey('staff_ip', ip), 15, AUTH_WINDOW_MS);
-  if (!ipLimit.allowed) {
-    res.setHeader('Retry-After', String(ipLimit.retryAfterSec));
-    res.status(429).json({ error: 'Too many login attempts. Please wait a few minutes and try again.' });
+  const ipFailKey = buildRateKey('staff_ip_fail', ip);
+
+  // Pre-check IP-wide failure lock without extending the timer
+  const ipStatus = await getRateLimitStatus(ipFailKey);
+  if (!ipStatus.allowed) {
+    res.setHeader('Retry-After', String(ipStatus.retryAfterSec));
+    res.status(429).json({
+      error: LOGIN_LOCK_MESSAGE,
+      retryAfterSec: ipStatus.retryAfterSec,
+      locked: true,
+    });
     return;
   }
 
@@ -1281,11 +1334,17 @@ app.post('/api/auth/staff-login', async (req, res) => {
   const normalizedCode = parsed.data.staffCode.trim().toUpperCase();
   const password = parsed.data.password;
 
-  const codeKey = buildRateKey('staff_code', normalizedCode);
-  const codeLimit = await checkAndIncrementRateLimit(codeKey, 8, AUTH_WINDOW_MS);
-  if (!codeLimit.allowed) {
-    res.setHeader('Retry-After', String(codeLimit.retryAfterSec));
-    res.status(429).json({ error: 'Account temporarily rate-limited due to repeated attempts. Try again later.' });
+  const failKey = buildRateKey('staff_code_fail', normalizedCode);
+
+  // Pre-check Staff Code failure lock without extending the lockout
+  const accountStatus = await getRateLimitStatus(failKey);
+  if (!accountStatus.allowed) {
+    res.setHeader('Retry-After', String(accountStatus.retryAfterSec));
+    res.status(429).json({
+      error: LOGIN_LOCK_MESSAGE,
+      retryAfterSec: accountStatus.retryAfterSec,
+      locked: true,
+    });
     return;
   }
 
@@ -1294,7 +1353,31 @@ app.post('/api/auth/staff-login', async (req, res) => {
     (p) => (p.staffId || '').trim().toUpperCase() === normalizedCode
   );
   if (!profile || !verifyPassword(password, profile.passwordSalt, profile.passwordHash)) {
-    res.status(401).json({ error: 'Invalid Staff Code or password.' });
+    const [codeLimit] = await Promise.all([
+      checkAndIncrementRateLimit(
+        failKey,
+        LOGIN_MAX_FAILED_ATTEMPTS - 1,
+        AUTH_WINDOW_MS,
+        LOGIN_LOCKOUT_MS
+      ),
+      checkAndIncrementRateLimit(ipFailKey, 25, AUTH_WINDOW_MS, 60_000),
+    ]);
+    if (!codeLimit.allowed) {
+      const retryAfterSec = codeLimit.retryAfterSec || 30;
+      res.setHeader('Retry-After', String(retryAfterSec));
+      res.status(429).json({
+        error: LOGIN_LOCK_MESSAGE,
+        retryAfterSec,
+        remainingAttempts: 0,
+        locked: true,
+      });
+      return;
+    }
+    res.status(401).json({
+      error: 'Invalid Staff Code or password.',
+      remainingAttempts: Math.max(0, LOGIN_MAX_FAILED_ATTEMPTS - codeLimit.attempts),
+      locked: false,
+    });
     return;
   }
 
@@ -1311,7 +1394,7 @@ app.post('/api/auth/staff-login', async (req, res) => {
     return;
   }
 
-  await clearRateLimit(codeKey);
+  await clearRateLimit(failKey);
   profile.lastLoginAt = new Date().toISOString();
   logAudit({
     actorId: profile.id,

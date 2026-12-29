@@ -1,15 +1,82 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, BadgeCheck, Eye, EyeOff, KeyRound, Lock, Shield, UserCheck } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowLeft,
+  BadgeCheck,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Lock,
+  Shield,
+  ShieldAlert,
+  UserCheck,
+} from 'lucide-react';
 import { BrandLogo } from '../components/Brand.tsx';
 import { Button, FieldLabel, Modal, TextAreaInput, TextInput } from '../components/ui.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
 import { useToast } from '../context/ToastContext.tsx';
-import { apiRequest } from '../lib/api.ts';
+import { ApiError, apiRequest } from '../lib/api.ts';
 
-const HERO_IMAGE = '/src/assets/images/prop_detached_duplex_1798451445249.jpg';
+const BACKDROP_IMAGE = '/src/assets/images/prop_detached_duplex_1798451445249.jpg';
+const LOCK_DURATION_SEC = 30;
+const LOCK_MESSAGE = 'Too many failed attempts. Please wait 30 seconds before trying again.';
 
 type LoginMode = 'ceo' | 'staff';
+
+function LockoutTimerCard({ remainingSec }: { remainingSec: number }) {
+  const clamped = Math.max(0, Math.min(LOCK_DURATION_SEC, remainingSec));
+  const radius = 26;
+  const circumference = 2 * Math.PI * radius;
+  const progress = clamped / LOCK_DURATION_SEC;
+  const strokeDashoffset = circumference * (1 - progress);
+  const formatted = `00:${String(clamped).padStart(2, '0')}`;
+
+  return (
+    <div
+      role="alert"
+      aria-live="assertive"
+      className="mt-4 rounded-2xl bg-[#FEF3F2] border border-[#FECDCA] p-4 flex items-center gap-4 pge-fade-up"
+    >
+      <div className="relative w-16 h-16 shrink-0 flex items-center justify-center">
+        <svg className="w-16 h-16 -rotate-90" viewBox="0 0 64 64" aria-hidden="true">
+          <circle
+            cx="32"
+            cy="32"
+            r={radius}
+            fill="none"
+            stroke="#FEE4E2"
+            strokeWidth="5"
+          />
+          <circle
+            cx="32"
+            cy="32"
+            r={radius}
+            fill="none"
+            stroke="#D92D20"
+            strokeWidth="5"
+            strokeLinecap="round"
+            strokeDasharray={circumference}
+            strokeDashoffset={strokeDashoffset}
+            className="transition-[stroke-dashoffset] duration-700 ease-linear"
+          />
+        </svg>
+        <span className="absolute font-mono text-xs font-extrabold text-[#B42318] tabular-nums">
+          {formatted}
+        </span>
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-1.5 text-sm font-bold text-[#B42318]">
+          <ShieldAlert className="w-4 h-4 shrink-0" />
+          <span>Access Temporarily Locked</span>
+        </div>
+        <p className="mt-1 text-xs text-[#912018] leading-relaxed">
+          {LOCK_MESSAGE}
+        </p>
+      </div>
+    </div>
+  );
+}
 
 export function LoginPage() {
   const {
@@ -33,6 +100,8 @@ export function LoginPage() {
   const [confirmPw, setConfirmPw] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [remainingAttempts, setRemainingAttempts] = useState<number | null>(null);
+  const [lockoutSec, setLockoutSec] = useState(0);
 
   // Mandatory password change flow for newly invited staff
   const [currPw, setCurrPw] = useState('');
@@ -46,9 +115,45 @@ export function LoginPage() {
   const [forgotBusy, setForgotBusy] = useState(false);
   const [forgotResult, setForgotResult] = useState('');
 
+  const isLocked = lockoutSec > 0;
+
+  useEffect(() => {
+    if (lockoutSec <= 0) return;
+    const timer = window.setTimeout(() => {
+      setLockoutSec((prev) => {
+        if (prev <= 1) {
+          setError('');
+          setRemainingAttempts(null);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [lockoutSec]);
+
+  const handleLoginError = (err: unknown) => {
+    if (err instanceof ApiError) {
+      if (err.status === 429 || err.locked) {
+        const retrySec = Math.max(1, Math.min(60, err.retryAfterSec || LOCK_DURATION_SEC));
+        setLockoutSec(retrySec);
+        setRemainingAttempts(0);
+        setError('');
+        return;
+      }
+      if (typeof err.remainingAttempts === 'number') {
+        setRemainingAttempts(err.remainingAttempts);
+      }
+      setError(err.message);
+      return;
+    }
+    setError(err instanceof Error ? err.message : 'Unable to sign in.');
+  };
+
   const handleModeSwitch = (nextMode: LoginMode) => {
     setMode(nextMode);
     setError('');
+    setRemainingAttempts(null);
     setPassword('');
     setShowPassword(false);
   };
@@ -73,15 +178,18 @@ export function LoginPage() {
 
   const handleCeoLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isLocked) return;
     setError('');
     setBusy(true);
     try {
       const signedIn = await login(email, password);
+      setRemainingAttempts(null);
+      setLockoutSec(0);
       notify(`Welcome back, ${signedIn.fullName}.`, 'success');
       if (signedIn.mustChangePassword) return;
       navigate(signedIn.role === 'ceo' ? '/admin/dashboard' : '/staff/dashboard');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to sign in.');
+      handleLoginError(err);
     } finally {
       setBusy(false);
     }
@@ -89,15 +197,18 @@ export function LoginPage() {
 
   const handleStaffLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isLocked) return;
     setError('');
     setBusy(true);
     try {
       const signedIn = await staffLogin(staffCode, password);
+      setRemainingAttempts(null);
+      setLockoutSec(0);
       notify(`Welcome back, ${signedIn.fullName}.`, 'success');
       if (signedIn.mustChangePassword) return;
       navigate(signedIn.role === 'ceo' ? '/admin/dashboard' : '/staff/dashboard');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to sign in.');
+      handleLoginError(err);
     } finally {
       setBusy(false);
     }
@@ -142,75 +253,77 @@ export function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen grid lg:grid-cols-2 bg-[#F8FAF9]">
-      {/* Left architectural showcase */}
-      <div className="hidden lg:flex relative flex-col justify-between p-10 overflow-hidden bg-[#064E3B] text-white">
-        <img
-          src={HERO_IMAGE}
-          alt="Pinnacle Garden Estate residence"
-          referrerPolicy="no-referrer"
-          className="absolute inset-0 w-full h-full object-cover opacity-35"
-        />
-        <div
-          aria-hidden="true"
-          className="absolute inset-0 bg-gradient-to-t from-[#064E3B] via-[#064E3B]/75 to-[#064E3B]/60"
-        />
-        <div className="relative z-10">
-          <BrandLogo light />
-        </div>
-        <div className="relative z-10 max-w-md">
-          <p className="text-xs font-semibold text-[#6EE7B7] mb-2">Role-Protected Access</p>
-          <h2 className="text-3xl font-bold leading-tight">
-            Central Operations for Staff &amp; Executive Leadership
-          </h2>
-          <p className="mt-4 text-sm text-[#D1FAE5]/85 leading-relaxed">
-            CEO and management sign in with their registered email address. Staff members sign in separately using their assigned Staff Code (e.g. PGE-STAFF-0001).
-          </p>
-          <div className="mt-6 flex items-center gap-2 text-xs text-[#D1FAE5]/75">
-            <Shield className="w-4 h-4 text-[#6EE7B7]" />
-            <span>Customers never need to register or sign in to browse properties.</span>
-          </div>
-        </div>
-      </div>
+    <div className="relative min-h-screen flex flex-col justify-between overflow-hidden bg-[#0B1530]">
+      {/* Architectural backdrop */}
+      <img
+        src={BACKDROP_IMAGE}
+        alt="Pinnacle Gardens Estate residence"
+        referrerPolicy="no-referrer"
+        className="absolute inset-0 w-full h-full object-cover opacity-40"
+      />
+      <div
+        aria-hidden="true"
+        className="absolute inset-0 bg-gradient-to-br from-[#0B1530]/92 via-[#0B1530]/76 to-[#152447]/80"
+      />
 
-      {/* Right auth card */}
-      <div className="flex flex-col justify-center px-5 py-10 sm:px-10 lg:px-16">
-        <div className="max-w-md w-full mx-auto">
-          <div className="flex items-center justify-between mb-8">
-            <Link
-              to="/"
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-[#475569] hover:text-[#064E3B]"
-            >
-              <ArrowLeft className="w-4 h-4" />
-              Back to Welcome
-            </Link>
-            <Link
-              to="/properties"
-              className="text-xs font-semibold text-[#047857] hover:underline"
-            >
-              Customer Portal
-            </Link>
-          </div>
+      {/* Minimal top bar */}
+      <header className="relative z-10 max-w-7xl w-full mx-auto px-5 sm:px-8 pt-6 flex items-center justify-between gap-4">
+        <Link to="/" className="inline-flex items-center gap-2 text-xs font-semibold text-white/85 hover:text-white transition-colors">
+          <ArrowLeft className="w-4 h-4 text-[#93C5FD]" />
+          Back to Home
+        </Link>
+        <Link
+          to="/properties"
+          className="text-xs font-semibold text-[#93C5FD] hover:text-white transition-colors whitespace-nowrap"
+        >
+          Browse Properties
+        </Link>
+      </header>
 
-          <div className="lg:hidden mb-6">
-            <BrandLogo compact />
+      {/* Centered glassmorphism auth card */}
+      <main className="relative z-10 flex-1 flex items-center justify-center px-4 sm:px-6 py-10">
+        <div className="w-full max-w-md pge-glass-strong rounded-3xl p-6 sm:p-8 pge-fade-up">
+          <div className="flex flex-col items-center text-center mb-6">
+            <BrandLogo />
+            {user?.mustChangePassword ? (
+              <>
+                <h1 className="mt-5 text-2xl font-extrabold text-[#0B1530]">Set New Password</h1>
+                <p className="mt-1.5 text-sm text-[#667085]">
+                  Choose a permanent password to replace your temporary credentials.
+                </p>
+              </>
+            ) : needsInitialCeoSetup ? (
+              <>
+                <h1 className="mt-5 text-2xl font-extrabold text-[#0B1530]">Claim CEO Account</h1>
+                <p className="mt-1.5 text-sm text-[#667085]">
+                  Create the primary administrator account once. Public sign-up locks permanently afterwards.
+                </p>
+              </>
+            ) : (
+              <>
+                <h1 className="mt-5 text-2xl font-extrabold text-[#0B1530]">
+                  {mode === 'ceo' ? 'Admin Login' : 'Staff Portal Login'}
+                </h1>
+                <p className="mt-1 text-sm text-[#667085]">
+                  {mode === 'ceo'
+                    ? 'CEO & Management access via registered email.'
+                    : 'Sign in with your assigned Staff Code.'}
+                </p>
+              </>
+            )}
           </div>
 
           {user?.mustChangePassword ? (
-            <div className="rounded-2xl bg-white border border-[#E2E8F0] p-6 sm:p-8 shadow-sm">
-              <div className="w-11 h-11 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center mb-4">
+            <>
+              <div className="mx-auto w-11 h-11 rounded-xl bg-[#FFFAEB] border border-[#FEDF89] text-[#B54708] flex items-center justify-center mb-4">
                 <KeyRound className="w-5 h-5" />
               </div>
-              <h1 className="text-2xl font-bold text-[#0F172A]">Set Your New Password</h1>
-              <p className="mt-1.5 text-sm text-[#64748B]">
-                Your account uses a temporary password issued by the CEO. Choose a permanent password to continue.
-              </p>
               {error && (
-                <div className="mt-4 rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs font-medium text-red-700">
+                <div className="mb-4 rounded-xl bg-[#FEF3F2] border border-[#FECDCA] px-3.5 py-2.5 text-xs font-medium text-[#B42318]">
                   {error}
                 </div>
               )}
-              <form onSubmit={handlePasswordChange} className="mt-6 space-y-4">
+              <form onSubmit={handlePasswordChange} className="space-y-4">
                 <div>
                   <FieldLabel required>Temporary Password</FieldLabel>
                   <TextInput
@@ -234,25 +347,15 @@ export function LoginPage() {
                   {busy ? 'Updating...' : 'Update Password & Continue'}
                 </Button>
               </form>
-            </div>
+            </>
           ) : needsInitialCeoSetup ? (
-            <div className="rounded-2xl bg-white border border-[#E2E8F0] p-6 sm:p-8 shadow-sm">
-              <div className="w-11 h-11 rounded-xl bg-[#D1FAE5] text-[#064E3B] flex items-center justify-center mb-4">
-                <Shield className="w-5 h-5" />
-              </div>
-              <p className="text-xs font-semibold text-[#047857] uppercase tracking-wider">CEO Sign Up / Initial Setup</p>
-              <h1 className="text-2xl font-bold text-[#0F172A] mt-1">Claim Primary CEO Account</h1>
-              <p className="mt-1.5 text-sm text-[#64748B] leading-relaxed">
-                No administrator account exists yet. Create the primary CEO credentials once — public sign-up locks permanently afterwards.
-              </p>
-
+            <>
               {error && (
-                <div className="mt-4 rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs font-medium text-red-700">
+                <div className="mb-4 rounded-xl bg-[#FEF3F2] border border-[#FECDCA] px-3.5 py-2.5 text-xs font-medium text-[#B42318]">
                   {error}
                 </div>
               )}
-
-              <form onSubmit={handleBootstrap} className="mt-6 space-y-4">
+              <form onSubmit={handleBootstrap} className="space-y-4">
                 <div>
                   <FieldLabel required>Full Name</FieldLabel>
                   <TextInput
@@ -263,7 +366,7 @@ export function LoginPage() {
                   />
                 </div>
                 <div>
-                  <FieldLabel required>CEO Email Address (Gmail or work email)</FieldLabel>
+                  <FieldLabel required>CEO Email Address</FieldLabel>
                   <TextInput
                     type="email"
                     placeholder="you@gmail.com"
@@ -304,30 +407,18 @@ export function LoginPage() {
                   {busy ? 'Creating CEO Account...' : 'Create CEO Account & Enter'}
                 </Button>
               </form>
-            </div>
+            </>
           ) : (
-            <div className="rounded-2xl bg-white border border-[#E2E8F0] p-6 sm:p-8 shadow-sm">
-              <div className="w-11 h-11 rounded-xl bg-[#D1FAE5] text-[#064E3B] flex items-center justify-center mb-4">
-                {mode === 'ceo' ? <Lock className="w-5 h-5" /> : <BadgeCheck className="w-5 h-5" />}
-              </div>
-              <h1 className="text-2xl font-bold text-[#0F172A]">
-                {mode === 'ceo' ? 'CEO / Management Login' : 'Staff Portal Login'}
-              </h1>
-              <p className="mt-1.5 text-sm text-[#64748B]">
-                {mode === 'ceo'
-                  ? 'Sign in with your registered CEO or management email address.'
-                  : 'Sign in with the Staff Code issued by management (e.g. PGE-STAFF-0001).'}
-              </p>
-
-              {/* Distinct Role Switcher */}
-              <div className="mt-5 grid grid-cols-2 gap-1.5 rounded-xl bg-[#F1F5F9] p-1 border border-[#E2E8F0]">
+            <>
+              {/* Role Toggle */}
+              <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-[#EEF2FA] p-1 border border-[rgba(47,107,255,0.12)]">
                 <button
                   type="button"
                   onClick={() => handleModeSwitch('ceo')}
-                  className={`flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                  className={`flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
                     mode === 'ceo'
-                      ? 'bg-[#064E3B] text-white shadow-xs'
-                      : 'text-[#475569] hover:text-[#064E3B]'
+                      ? 'bg-[#0B1530] text-white shadow-xs'
+                      : 'text-[#475467] hover:text-[#0B1530]'
                   }`}
                 >
                   <Shield className="w-3.5 h-3.5" />
@@ -336,10 +427,10 @@ export function LoginPage() {
                 <button
                   type="button"
                   onClick={() => handleModeSwitch('staff')}
-                  className={`flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                  className={`flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
                     mode === 'staff'
-                      ? 'bg-[#064E3B] text-white shadow-xs'
-                      : 'text-[#475569] hover:text-[#064E3B]'
+                      ? 'bg-[#2F6BFF] text-white shadow-xs'
+                      : 'text-[#475467] hover:text-[#0B1530]'
                   }`}
                 >
                   <UserCheck className="w-3.5 h-3.5" />
@@ -348,15 +439,31 @@ export function LoginPage() {
               </div>
 
               {mode === 'ceo' && envPasscodeConfigured && (
-                <div className="mt-4 rounded-xl bg-[#F0FDF4] border border-[#10B981]/30 px-3.5 py-2.5 text-xs text-[#064E3B]">
-                  Environment CEO passcode is configured on the server.
+                <div className="mt-4 rounded-xl bg-[#EBF1FF] border border-[#C7D7FE] px-3.5 py-2.5 text-xs text-[#1E56E0] flex items-center gap-2">
+                  <BadgeCheck className="w-4 h-4 shrink-0" />
+                  <span>Protected executive access is enabled on this server.</span>
                 </div>
               )}
 
-              {error && (
-                <div className="mt-4 rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs font-medium text-red-700">
-                  {error}
-                </div>
+              {isLocked ? (
+                <LockoutTimerCard remainingSec={lockoutSec} />
+              ) : (
+                error && (
+                  <div
+                    role="alert"
+                    className="mt-4 rounded-xl bg-[#FEF3F2] border border-[#FECDCA] px-3.5 py-2.5 text-xs font-medium text-[#B42318] flex items-start gap-2"
+                  >
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <div>
+                      <p>{error}</p>
+                      {remainingAttempts !== null && remainingAttempts > 0 && remainingAttempts <= 2 && (
+                        <p className="mt-1 text-[11px] font-semibold text-[#912018]">
+                          {remainingAttempts} attempt{remainingAttempts === 1 ? '' : 's'} remaining before a 30-second lockout.
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                )
               )}
 
               {mode === 'ceo' ? (
@@ -366,15 +473,16 @@ export function LoginPage() {
                     <TextInput
                       type="email"
                       required
+                      disabled={isLocked || busy}
                       autoComplete="email"
-                      placeholder="ceo@gmail.com or work email"
+                      placeholder="ceo@example.com"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                     />
                   </div>
                   <div>
                     <div className="flex items-center justify-between mb-1.5">
-                      <label className="block text-xs font-medium text-[#334155]">
+                      <label className="block text-xs font-semibold text-[#344054]">
                         Password <span className="text-red-600">*</span>
                       </label>
                       <button
@@ -385,7 +493,7 @@ export function LoginPage() {
                           setForgotResult('');
                           setForgotOpen(true);
                         }}
-                        className="text-xs font-medium text-[#047857] hover:underline cursor-pointer"
+                        className="text-xs font-semibold text-[#2F6BFF] hover:underline cursor-pointer"
                       >
                         Forgot Password?
                       </button>
@@ -394,6 +502,7 @@ export function LoginPage() {
                       <TextInput
                         type={showPassword ? 'text' : 'password'}
                         required
+                        disabled={isLocked || busy}
                         autoComplete="current-password"
                         placeholder="Enter your password"
                         value={password}
@@ -404,18 +513,20 @@ export function LoginPage() {
                         type="button"
                         aria-label={showPassword ? 'Hide password' : 'Show password'}
                         onClick={() => setShowPassword((v) => !v)}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-lg text-[#64748B] hover:text-[#064E3B] cursor-pointer"
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-lg text-[#667085] hover:text-[#0B1530] cursor-pointer"
                       >
                         {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                       </button>
                     </div>
                   </div>
-                  <Button type="submit" disabled={busy} className="w-full" size="lg">
-                    {busy ? 'Signing in...' : 'CEO Login'}
+                  <Button type="submit" disabled={busy || isLocked} className="w-full" size="lg">
+                    <Lock className="w-4 h-4" />
+                    {isLocked
+                      ? `Locked (${String(lockoutSec).padStart(2, '0')}s)`
+                      : busy
+                        ? 'Signing in...'
+                        : 'Sign In to CEO Portal'}
                   </Button>
-                  <p className="text-[11px] text-[#64748B] text-center leading-relaxed">
-                    CEO Sign Up / Login is locked after initial setup so duplicate CEO accounts cannot be created.
-                  </p>
                 </form>
               ) : (
                 <form onSubmit={handleStaffLogin} className="mt-5 space-y-4">
@@ -424,6 +535,7 @@ export function LoginPage() {
                     <TextInput
                       type="text"
                       required
+                      disabled={isLocked || busy}
                       autoComplete="username"
                       placeholder="e.g. PGE-STAFF-0001"
                       value={staffCode}
@@ -433,7 +545,7 @@ export function LoginPage() {
                   </div>
                   <div>
                     <div className="flex items-center justify-between mb-1.5">
-                      <label className="block text-xs font-medium text-[#334155]">
+                      <label className="block text-xs font-semibold text-[#344054]">
                         Password <span className="text-red-600">*</span>
                       </label>
                       <button
@@ -444,7 +556,7 @@ export function LoginPage() {
                           setForgotResult('');
                           setForgotOpen(true);
                         }}
-                        className="text-xs font-medium text-[#047857] hover:underline cursor-pointer"
+                        className="text-xs font-semibold text-[#2F6BFF] hover:underline cursor-pointer"
                       >
                         Forgot Password?
                       </button>
@@ -453,6 +565,7 @@ export function LoginPage() {
                       <TextInput
                         type={showPassword ? 'text' : 'password'}
                         required
+                        disabled={isLocked || busy}
                         autoComplete="current-password"
                         placeholder="Enter your password"
                         value={password}
@@ -463,28 +576,34 @@ export function LoginPage() {
                         type="button"
                         aria-label={showPassword ? 'Hide password' : 'Show password'}
                         onClick={() => setShowPassword((v) => !v)}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-lg text-[#64748B] hover:text-[#064E3B] cursor-pointer"
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-lg text-[#667085] hover:text-[#0B1530] cursor-pointer"
                       >
                         {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                       </button>
                     </div>
                   </div>
-                  <Button type="submit" disabled={busy} className="w-full" size="lg">
-                    {busy ? 'Signing in...' : 'Staff Login'}
+                  <Button type="submit" disabled={busy || isLocked} className="w-full" size="lg">
+                    <Lock className="w-4 h-4" />
+                    {isLocked
+                      ? `Locked (${String(lockoutSec).padStart(2, '0')}s)`
+                      : busy
+                        ? 'Signing in...'
+                        : 'Sign In to Staff Portal'}
                   </Button>
-                  <p className="text-[11px] text-[#64748B] text-center leading-relaxed">
-                    Staff accounts and Staff Codes are created exclusively by the CEO administrator.
-                  </p>
                 </form>
               )}
 
-              <p className="mt-4 text-[11px] text-[#94A3B8] text-center">
-                Sessions stay securely in memory while this tab is open.
+              <p className="mt-5 text-[11px] text-[#667085] text-center leading-relaxed">
+                Administrative access only. After 5 consecutive failed attempts, login locks temporarily for 30 seconds.
               </p>
-            </div>
+            </>
           )}
         </div>
-      </div>
+      </main>
+
+      <footer className="relative z-10 pb-5 text-center text-[11px] text-white/60">
+        © {new Date().getFullYear()} Pinnacle Gardens Estate · Ikeja, Lagos
+      </footer>
 
       <Modal
         open={forgotOpen}
@@ -495,11 +614,11 @@ export function LoginPage() {
       >
         {forgotResult ? (
           <div className="space-y-4">
-            <div className="rounded-xl bg-[#F0FDF4] border border-[#10B981]/30 p-4 text-sm text-[#064E3B] leading-relaxed">
+            <div className="rounded-xl bg-[#EBF1FF] border border-[#C7D7FE] p-4 text-sm text-[#0B1530] leading-relaxed">
               {forgotResult}
             </div>
-            <p className="text-xs text-[#64748B]">
-              Note: No automated email or SMS is sent from this portal. Your administrator will provide a temporary password directly and require you to update it on next login.
+            <p className="text-xs text-[#667085]">
+              Your administrator will provide a temporary password directly and require you to update it on next login.
             </p>
             <Button onClick={() => setForgotOpen(false)} className="w-full">
               Back to Sign In
@@ -507,8 +626,8 @@ export function LoginPage() {
           </div>
         ) : (
           <form onSubmit={handleForgotSubmit} className="space-y-4">
-            <p className="text-xs text-[#64748B] leading-relaxed">
-              Enter your registered email address or Staff Code (e.g. PGE-STAFF-0001). This sends an internal reset notification to the CEO administrator so they can reset your credentials securely.
+            <p className="text-xs text-[#667085] leading-relaxed">
+              Enter your registered email address or Staff Code (e.g. PGE-STAFF-0001). This sends an internal reset notification to the CEO administrator.
             </p>
             <div>
               <FieldLabel required>Work Email or Staff Code</FieldLabel>

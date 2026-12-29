@@ -52,7 +52,7 @@ import {
 import { formatCompactNaira, formatNaira, type EstatePhase, type LeadRecord, type LeadStage } from '../../shared/types.ts';
 import type { WorkspacePayload } from './types.ts';
 
-const CHART_COLORS = ['#047857', '#10B981', '#0EA5E9', '#F59E0B', '#64748B', '#8B5CF6'];
+const CHART_COLORS = ['#2F6BFF', '#0B1530', '#0EA5E9', '#12B76A', '#F59E0B', '#64748B'];
 const STAGES: LeadStage[] = ['New', 'Contacted', 'Inspection', 'Negotiation', 'Converted', 'Lost'];
 
 export function AdminOverviewView({
@@ -133,10 +133,33 @@ export function AdminOverviewView({
 
   return (
     <div className="space-y-6">
+      {/* Executive Welcome Banner */}
+      <section className="rounded-3xl bg-gradient-to-r from-[#0B1530] via-[#132247] to-[#1D3B8B] text-white p-6 sm:p-7 shadow-[0_18px_42px_-22px_rgba(11,21,48,0.55)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#93C5FD]">Executive Overview</p>
+          <h2 className="mt-1 text-2xl sm:text-3xl font-extrabold tracking-tight">Welcome, CEO</h2>
+          <p className="mt-1.5 text-sm text-[#CBD5E1]">
+            Monitor estate operations, leads, inspections, revenue verification, and staff accountability in real time.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2.5 shrink-0">
+          <Button size="sm" onClick={() => onNavigate('/admin/crm')}>
+            View CRM Pipeline
+          </Button>
+          <button
+            type="button"
+            onClick={() => onNavigate('/admin/reports-review')}
+            className="inline-flex items-center justify-center px-3.5 py-2 rounded-xl bg-white/12 hover:bg-white/20 text-white border border-white/20 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer"
+          >
+            Review Reports ({kpis.pendingReports.length})
+          </button>
+        </div>
+      </section>
+
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <KpiCard label="Total Leads" value={<AnimatedNumber value={kpis.totalLeads} />} hint={`${kpis.newLeads} new`} icon={<Users className="w-5 h-5" />} tone="emerald" />
-        <KpiCard label="Customers" value={<AnimatedNumber value={kpis.customers} />} hint={`${kpis.enquiries} website enquiries`} icon={<UserCheck className="w-5 h-5" />} tone="blue" />
-        <KpiCard label="Published Properties" value={<AnimatedNumber value={kpis.activeProps} />} hint={`${data.properties.length} total inventory`} icon={<Building2 className="w-5 h-5" />} tone="amber" />
+        <KpiCard label="Total Leads" value={<AnimatedNumber value={kpis.totalLeads} />} hint={`${kpis.newLeads} new`} icon={<Users className="w-5 h-5" />} tone="blue" />
+        <KpiCard label="Customers" value={<AnimatedNumber value={kpis.customers} />} hint={`${kpis.enquiries} website enquiries`} icon={<UserCheck className="w-5 h-5" />} tone="navy" />
+        <KpiCard label="Published Properties" value={<AnimatedNumber value={kpis.activeProps} />} hint={`${data.properties.length} total inventory`} icon={<Building2 className="w-5 h-5" />} tone="blue" />
         <KpiCard label="Verified Payments" value={formatCompactNaira(kpis.verifiedTotal)} hint={`${kpis.pendingPayments} pending verification`} icon={<CreditCard className="w-5 h-5" />} tone="emerald" />
         <KpiCard label="Sales Records" value={<AnimatedNumber value={kpis.sales} />} icon={<TrendingUp className="w-5 h-5" />} tone="slate" />
         <KpiCard label="Inspection Requests" value={<AnimatedNumber value={kpis.inspRequests} />} hint={`${kpis.upcomingInsp} upcoming`} icon={<Calendar className="w-5 h-5" />} tone="amber" />
@@ -148,24 +171,24 @@ export function AdminOverviewView({
 
       {/* CEO Report Review Panels */}
       <div className="grid lg:grid-cols-2 gap-6">
-        <section className="rounded-2xl bg-white border border-[#E2E8F0] p-5">
+        <section className="pge-card p-5">
           <div className="flex items-center justify-between mb-3">
-            <h2 className="text-base font-bold text-[#0F172A]">Pending Follow-up Reports</h2>
-            <button type="button" onClick={() => onNavigate('/admin/reports-review')} className="text-xs font-semibold text-[#047857] hover:underline cursor-pointer">
+            <h2 className="text-base font-bold text-[#0B1530]">Pending Follow-up Reports</h2>
+            <button type="button" onClick={() => onNavigate('/admin/reports-review')} className="text-xs font-semibold text-[#2F6BFF] hover:underline cursor-pointer">
               Review Queue
             </button>
           </div>
           {kpis.pendingReports.length === 0 ? (
-            <p className="text-xs text-[#64748B] py-4">No reports waiting for CEO review right now.</p>
+            <p className="text-xs text-[#667085] py-4">No reports waiting for CEO review right now.</p>
           ) : (
-            <div className="divide-y divide-[#F1F5F9]">
+            <div className="divide-y divide-[#EDF2F9]">
               {kpis.pendingReports.slice(0, 5).map((r) => (
-                <div key={r.id} onClick={() => onNavigate('/admin/reports-review')} className="py-2.5 flex items-center justify-between gap-3 cursor-pointer hover:bg-[#F8FAF9] px-2 -mx-2 rounded-lg">
+                <div key={r.id} onClick={() => onNavigate('/admin/reports-review')} className="py-2.5 flex items-center justify-between gap-3 cursor-pointer hover:bg-[#F3F6FC] px-2 -mx-2 rounded-lg transition-colors">
                   <div className="min-w-0">
-                    <p className="text-xs font-semibold text-[#0F172A] truncate">
-                      {r.customerName} <span className="font-mono font-normal text-[#64748B]">{r.reportRef}</span>
+                    <p className="text-xs font-semibold text-[#0B1530] truncate">
+                      {r.customerName} <span className="font-mono font-normal text-[#667085]">{r.reportRef}</span>
                     </p>
-                    <p className="text-[11px] text-[#64748B] truncate">{r.staffName} · {r.decisionStage}</p>
+                    <p className="text-[11px] text-[#667085] truncate">{r.staffName} · {r.decisionStage}</p>
                   </div>
                   <StatusText status={r.reviewStatus} />
                 </div>
@@ -174,24 +197,24 @@ export function AdminOverviewView({
           )}
         </section>
 
-        <section className="rounded-2xl bg-white border border-[#E2E8F0] p-5">
+        <section className="pge-card p-5">
           <div className="flex items-center justify-between mb-3">
-            <h2 className="text-base font-bold text-[#0F172A]">Reports Requiring Revision</h2>
-            <button type="button" onClick={() => onNavigate('/admin/reports-review')} className="text-xs font-semibold text-[#047857] hover:underline cursor-pointer">
+            <h2 className="text-base font-bold text-[#0B1530]">Reports Requiring Revision</h2>
+            <button type="button" onClick={() => onNavigate('/admin/reports-review')} className="text-xs font-semibold text-[#2F6BFF] hover:underline cursor-pointer">
               Open Review
             </button>
           </div>
           {kpis.revisionReports.length === 0 ? (
-            <p className="text-xs text-[#64748B] py-4">No reports currently awaiting staff revision.</p>
+            <p className="text-xs text-[#667085] py-4">No reports currently awaiting staff revision.</p>
           ) : (
-            <div className="divide-y divide-[#F1F5F9]">
+            <div className="divide-y divide-[#EDF2F9]">
               {kpis.revisionReports.slice(0, 5).map((r) => (
-                <div key={r.id} onClick={() => onNavigate('/admin/reports-review')} className="py-2.5 flex items-center justify-between gap-3 cursor-pointer hover:bg-[#F8FAF9] px-2 -mx-2 rounded-lg">
+                <div key={r.id} onClick={() => onNavigate('/admin/reports-review')} className="py-2.5 flex items-center justify-between gap-3 cursor-pointer hover:bg-[#F3F6FC] px-2 -mx-2 rounded-lg transition-colors">
                   <div className="min-w-0">
-                    <p className="text-xs font-semibold text-[#0F172A] truncate">
-                      {r.customerName} <span className="font-mono font-normal text-[#64748B]">{r.reportRef}</span>
+                    <p className="text-xs font-semibold text-[#0B1530] truncate">
+                      {r.customerName} <span className="font-mono font-normal text-[#667085]">{r.reportRef}</span>
                     </p>
-                    <p className="text-[11px] text-[#64748B] truncate">{r.staffName} · {r.reviewComment || 'Feedback sent'}</p>
+                    <p className="text-[11px] text-[#667085] truncate">{r.staffName} · {r.reviewComment || 'Feedback sent'}</p>
                   </div>
                   <StatusText status={r.reviewStatus} />
                 </div>
@@ -203,8 +226,8 @@ export function AdminOverviewView({
 
       {/* Charts */}
       <div className="grid lg:grid-cols-12 gap-6">
-        <section className="lg:col-span-5 rounded-2xl bg-white border border-[#E2E8F0] p-5">
-          <h2 className="text-base font-bold text-[#0F172A] mb-4">Leads by Source</h2>
+        <section className="lg:col-span-5 pge-card p-5">
+          <h2 className="text-base font-bold text-[#0B1530] mb-4">Leads by Source</h2>
           {sourceData.length === 0 ? (
             <EmptyState title="No leads recorded yet" description="Customer enquiries and staff-created leads will populate this chart live." />
           ) : (
@@ -223,47 +246,47 @@ export function AdminOverviewView({
           )}
         </section>
 
-        <section className="lg:col-span-7 rounded-2xl bg-white border border-[#E2E8F0] p-5">
-          <h2 className="text-base font-bold text-[#0F172A] mb-4">Enquiry Trend (Monthly)</h2>
+        <section className="lg:col-span-7 pge-card p-5">
+          <h2 className="text-base font-bold text-[#0B1530] mb-4">Enquiry Trend (Monthly)</h2>
           <div className="h-60">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={trendData}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-                <XAxis dataKey="month" tick={{ fontSize: 12, fill: '#64748B' }} />
-                <YAxis allowDecimals={false} tick={{ fontSize: 12, fill: '#64748B' }} />
+                <CartesianGrid strokeDasharray="3 3" stroke="#E5ECF6" />
+                <XAxis dataKey="month" tick={{ fontSize: 12, fill: '#667085' }} />
+                <YAxis allowDecimals={false} tick={{ fontSize: 12, fill: '#667085' }} />
                 <Tooltip />
-                <Area type="monotone" dataKey="leads" stroke="#047857" strokeWidth={2.5} fill="#D1FAE5" />
+                <Area type="monotone" dataKey="leads" stroke="#2F6BFF" strokeWidth={2.5} fill="#DBEAFE" />
               </AreaChart>
             </ResponsiveContainer>
           </div>
         </section>
 
-        <section className="lg:col-span-6 rounded-2xl bg-white border border-[#E2E8F0] p-5">
-          <h2 className="text-base font-bold text-[#0F172A] mb-4">Pipeline Stage Breakdown</h2>
+        <section className="lg:col-span-6 pge-card p-5">
+          <h2 className="text-base font-bold text-[#0B1530] mb-4">Pipeline Stage Breakdown</h2>
           <div className="h-56">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={stageData}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-                <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#64748B' }} />
-                <YAxis allowDecimals={false} tick={{ fontSize: 12, fill: '#64748B' }} />
+                <CartesianGrid strokeDasharray="3 3" stroke="#E5ECF6" />
+                <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#667085' }} />
+                <YAxis allowDecimals={false} tick={{ fontSize: 12, fill: '#667085' }} />
                 <Tooltip />
-                <Bar dataKey="count" fill="#064E3B" radius={[6, 6, 0, 0]} />
+                <Bar dataKey="count" fill="#0B1530" radius={[6, 6, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
         </section>
 
-        <section className="lg:col-span-6 rounded-2xl bg-white border border-[#E2E8F0] p-5">
-          <h2 className="text-base font-bold text-[#0F172A] mb-4">Phase Performance</h2>
+        <section className="lg:col-span-6 pge-card p-5">
+          <h2 className="text-base font-bold text-[#0B1530] mb-4">Phase Performance</h2>
           <div className="h-56">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={phaseData}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-                <XAxis dataKey="name" tick={{ fontSize: 12, fill: '#64748B' }} />
-                <YAxis allowDecimals={false} tick={{ fontSize: 12, fill: '#64748B' }} />
+                <CartesianGrid strokeDasharray="3 3" stroke="#E5ECF6" />
+                <XAxis dataKey="name" tick={{ fontSize: 12, fill: '#667085' }} />
+                <YAxis allowDecimals={false} tick={{ fontSize: 12, fill: '#667085' }} />
                 <Tooltip />
-                <Bar dataKey="properties" name="Published Listings" fill="#10B981" radius={[6, 6, 0, 0]} />
-                <Bar dataKey="leads" name="Leads" fill="#064E3B" radius={[6, 6, 0, 0]} />
+                <Bar dataKey="properties" name="Published Listings" fill="#2F6BFF" radius={[6, 6, 0, 0]} />
+                <Bar dataKey="leads" name="Leads" fill="#0B1530" radius={[6, 6, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -275,7 +298,7 @@ export function AdminOverviewView({
         <section className="rounded-2xl bg-white border border-[#E2E8F0] p-5">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-base font-bold text-[#0F172A]">Recent Leads</h2>
-            <button type="button" onClick={() => onNavigate('/admin/crm')} className="text-xs font-semibold text-[#047857] hover:underline cursor-pointer">Open CRM</button>
+            <button type="button" onClick={() => onNavigate('/admin/crm')} className="text-xs font-semibold text-[#2F6BFF] hover:underline cursor-pointer">Open CRM</button>
           </div>
           {data.leads.length === 0 ? (
             <EmptyState title="No leads yet" description="Enquiries from the customer portal and staff portal appear here instantly." />
@@ -297,7 +320,7 @@ export function AdminOverviewView({
         <section className="rounded-2xl bg-white border border-[#E2E8F0] p-5">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-base font-bold text-[#0F172A]">Recent System &amp; Staff Activities</h2>
-            <button type="button" onClick={() => onNavigate('/admin/staff')} className="text-xs font-semibold text-[#047857] hover:underline cursor-pointer">Staff Spotter</button>
+            <button type="button" onClick={() => onNavigate('/admin/staff')} className="text-xs font-semibold text-[#2F6BFF] hover:underline cursor-pointer">Staff Spotter</button>
           </div>
           {data.activities.length === 0 ? (
             <EmptyState title="No activity recorded" description="System events and manually logged staff calls appear here with clear origin labels." />
@@ -435,7 +458,7 @@ export function AdminCrmView({
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder="Search leads by name, ref or phone..."
-              className="w-full pl-9 pr-3 py-2 text-sm rounded-xl border border-[#E2E8F0] focus:border-[#047857] focus:outline-none"
+              className="w-full pl-9 pr-3 py-2 text-sm rounded-xl border border-[#E2E8F0] focus:border-[#2F6BFF] focus:outline-none"
             />
           </div>
           <SelectInput className="w-36 py-2 text-xs" value={stageFilter} onChange={(e) => setStageFilter(e.target.value)}>
@@ -446,9 +469,9 @@ export function AdminCrmView({
 
         <div className="flex items-center gap-2">
           <div className="flex items-center gap-1 p-1 bg-[#F1F5F9] rounded-xl">
-            <button type="button" onClick={() => setView('kanban')} className={`p-1.5 rounded-lg cursor-pointer ${view === 'kanban' ? 'bg-white shadow-xs text-[#064E3B]' : 'text-[#64748B]'}`} aria-label="Kanban view"><Columns3 className="w-4 h-4" /></button>
-            <button type="button" onClick={() => setView('table')} className={`p-1.5 rounded-lg cursor-pointer ${view === 'table' ? 'bg-white shadow-xs text-[#064E3B]' : 'text-[#64748B]'}`} aria-label="Table view"><Table2 className="w-4 h-4" /></button>
-            <button type="button" onClick={() => setView('list')} className={`p-1.5 rounded-lg cursor-pointer ${view === 'list' ? 'bg-white shadow-xs text-[#064E3B]' : 'text-[#64748B]'}`} aria-label="List view"><List className="w-4 h-4" /></button>
+            <button type="button" onClick={() => setView('kanban')} className={`p-1.5 rounded-lg cursor-pointer ${view === 'kanban' ? 'bg-white shadow-xs text-[#0B1530]' : 'text-[#64748B]'}`} aria-label="Kanban view"><Columns3 className="w-4 h-4" /></button>
+            <button type="button" onClick={() => setView('table')} className={`p-1.5 rounded-lg cursor-pointer ${view === 'table' ? 'bg-white shadow-xs text-[#0B1530]' : 'text-[#64748B]'}`} aria-label="Table view"><Table2 className="w-4 h-4" /></button>
+            <button type="button" onClick={() => setView('list')} className={`p-1.5 rounded-lg cursor-pointer ${view === 'list' ? 'bg-white shadow-xs text-[#0B1530]' : 'text-[#64748B]'}`} aria-label="List view"><List className="w-4 h-4" /></button>
           </div>
           <Button size="sm" onClick={() => setCreateOpen(true)}>
             <Plus className="w-4 h-4" />
@@ -464,7 +487,7 @@ export function AdminCrmView({
             return (
               <div key={stage} className="rounded-2xl bg-white border border-[#E2E8F0] p-3 flex flex-col min-h-[260px]">
                 <div className="flex items-center justify-between px-1 pb-2.5 mb-2 border-b border-[#F1F5F9]">
-                  <span className="text-xs font-bold text-[#064E3B]">{stage}</span>
+                  <span className="text-xs font-bold text-[#0B1530]">{stage}</span>
                   <span className="text-xs font-mono text-[#64748B] tabular-nums">{items.length}</span>
                 </div>
                 <div className="space-y-2.5 flex-1">
@@ -475,11 +498,11 @@ export function AdminCrmView({
                         setSelectedLead(l);
                         setAssignId(l.assignedStaffId || '');
                       }}
-                      className="rounded-xl border border-[#E2E8F0] bg-[#F8FAF9] p-3 hover:border-[#047857] transition-colors cursor-pointer"
+                      className="rounded-xl border border-[#E2E8F0] bg-[#F3F6FC] p-3 hover:border-[#2F6BFF] transition-colors cursor-pointer"
                     >
                       <p className="text-xs font-semibold text-[#0F172A] truncate">{l.customerName}</p>
                       <p className="text-[11px] text-[#64748B] truncate mt-0.5">{l.enquiryType} · {l.phase}</p>
-                      <p className="text-[11px] text-[#047857] font-mono mt-1.5">{l.enquiryRef}</p>
+                      <p className="text-[11px] text-[#2F6BFF] font-mono mt-1.5">{l.enquiryRef}</p>
                       <p className="text-[10px] text-[#64748B] mt-1 truncate">Assignee: {staffNameById(l.assignedStaffId)}</p>
                     </div>
                   ))}
@@ -494,13 +517,13 @@ export function AdminCrmView({
       {view === 'table' && (
         <div className="rounded-2xl bg-white border border-[#E2E8F0] overflow-x-auto">
           <table className="w-full text-sm text-left">
-            <thead className="bg-[#F8FAF9] text-xs text-[#64748B] border-b border-[#E2E8F0]">
+            <thead className="bg-[#F3F6FC] text-xs text-[#64748B] border-b border-[#E2E8F0]">
               <tr><th className="px-4 py-3">Ref</th><th className="px-4 py-3">Customer</th><th className="px-4 py-3">Interest</th><th className="px-4 py-3">Source</th><th className="px-4 py-3">Assigned</th><th className="px-4 py-3">Stage</th></tr>
             </thead>
             <tbody className="divide-y divide-[#F1F5F9]">
               {filtered.map((l) => (
-                <tr key={l.id} onClick={() => { setSelectedLead(l); setAssignId(l.assignedStaffId || ''); }} className="hover:bg-[#F8FAF9] cursor-pointer">
-                  <td className="px-4 py-3 font-mono text-xs text-[#064E3B]">{l.enquiryRef}</td>
+                <tr key={l.id} onClick={() => { setSelectedLead(l); setAssignId(l.assignedStaffId || ''); }} className="hover:bg-[#F3F6FC] cursor-pointer">
+                  <td className="px-4 py-3 font-mono text-xs text-[#0B1530]">{l.enquiryRef}</td>
                   <td className="px-4 py-3 font-semibold">{l.customerName}</td>
                   <td className="px-4 py-3 text-xs">{l.enquiryType} · {l.phase}</td>
                   <td className="px-4 py-3 text-xs text-[#64748B]">{l.source}</td>
@@ -517,9 +540,9 @@ export function AdminCrmView({
       {view === 'list' && (
         <div className="space-y-2.5">
           {filtered.map((l) => (
-            <div key={l.id} onClick={() => { setSelectedLead(l); setAssignId(l.assignedStaffId || ''); }} className="rounded-xl bg-white border border-[#E2E8F0] p-4 flex flex-wrap items-center justify-between gap-3 hover:border-[#047857] cursor-pointer">
+            <div key={l.id} onClick={() => { setSelectedLead(l); setAssignId(l.assignedStaffId || ''); }} className="rounded-xl bg-white border border-[#E2E8F0] p-4 flex flex-wrap items-center justify-between gap-3 hover:border-[#2F6BFF] cursor-pointer">
               <div>
-                <p className="text-sm font-bold text-[#0F172A]">{l.customerName} <span className="font-mono text-xs text-[#047857] font-normal">{l.enquiryRef}</span></p>
+                <p className="text-sm font-bold text-[#0F172A]">{l.customerName} <span className="font-mono text-xs text-[#2F6BFF] font-normal">{l.enquiryRef}</span></p>
                 <p className="text-xs text-[#64748B]">{l.customerPhone} · {l.enquiryType} · {l.phase} · Assigned: {staffNameById(l.assignedStaffId)}</p>
               </div>
               <StatusText status={l.stage} />
@@ -555,7 +578,7 @@ export function AdminCrmView({
       <Modal open={Boolean(selectedLead)} onClose={() => setSelectedLead(null)} title={selectedLead?.customerName || 'Lead'} subtitle={selectedLead?.enquiryRef}>
         {selectedLead && (
           <div className="space-y-5">
-            <div className="grid sm:grid-cols-2 gap-3 text-xs bg-[#F8FAF9] border border-[#E2E8F0] rounded-xl p-4">
+            <div className="grid sm:grid-cols-2 gap-3 text-xs bg-[#F3F6FC] border border-[#E2E8F0] rounded-xl p-4">
               <div><span className="text-[#64748B]">Phone:</span> <strong className="tabular-nums">{selectedLead.customerPhone}</strong></div>
               <div><span className="text-[#64748B]">Email:</span> <strong>{selectedLead.customerEmail || '—'}</strong></div>
               <div><span className="text-[#64748B]">Interest:</span> <strong>{selectedLead.enquiryType} ({selectedLead.phase})</strong></div>

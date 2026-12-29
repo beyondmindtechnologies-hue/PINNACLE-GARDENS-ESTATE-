@@ -227,7 +227,7 @@ export function AdminStaffView({ data, onRefresh }: { data: WorkspacePayload; on
 
       <div className="rounded-2xl bg-white border border-[#E2E8F0] overflow-x-auto">
         <table className="w-full text-sm text-left">
-          <thead className="bg-[#F8FAF9] text-xs text-[#64748B] border-b border-[#E2E8F0]">
+          <thead className="bg-[#F3F6FC] text-xs text-[#64748B] border-b border-[#E2E8F0]">
             <tr>
               <th className="px-4 py-3">Staff Member</th>
               <th className="px-4 py-3">Staff ID</th>
@@ -243,12 +243,12 @@ export function AdminStaffView({ data, onRefresh }: { data: WorkspacePayload; on
               const assignedCount = data.leads.filter((l) => l.assignedStaffId === s.id).length;
               const submittedReports = reports.filter((r) => r.staffUserId === s.id && !r.deletedAt).length;
               return (
-                <tr key={s.id} className="hover:bg-[#F8FAF9]">
+                <tr key={s.id} className="hover:bg-[#F3F6FC]">
                   <td className="px-4 py-3">
                     <div className="font-semibold text-[#0F172A]">{s.fullName}</div>
                     <div className="text-xs text-[#64748B]">{s.email} · {s.phone}</div>
                   </td>
-                  <td className="px-4 py-3 font-mono text-xs text-[#064E3B] whitespace-nowrap">
+                  <td className="px-4 py-3 font-mono text-xs text-[#0B1530] whitespace-nowrap">
                     {s.staffId || '—'}
                   </td>
                   <td className="px-4 py-3 text-xs">
@@ -266,7 +266,7 @@ export function AdminStaffView({ data, onRefresh }: { data: WorkspacePayload; on
                     <button
                       type="button"
                       onClick={() => setViewingStaff(s)}
-                      className="text-xs font-semibold text-[#064E3B] hover:underline cursor-pointer"
+                      className="text-xs font-semibold text-[#0B1530] hover:underline cursor-pointer"
                     >
                       View
                     </button>
@@ -291,7 +291,7 @@ export function AdminStaffView({ data, onRefresh }: { data: WorkspacePayload; on
                       <button
                         type="button"
                         onClick={() => changeStatus(s, 'active')}
-                        className="text-xs font-semibold text-[#047857] hover:underline cursor-pointer"
+                        className="text-xs font-semibold text-[#2F6BFF] hover:underline cursor-pointer"
                       >
                         Reactivate
                       </button>
@@ -368,7 +368,7 @@ export function AdminStaffView({ data, onRefresh }: { data: WorkspacePayload; on
             const inspections = data.inspections.filter((i) => i.assignedStaffId === s.id).length;
             const manualCalls = data.activities.filter((a) => a.staffId === s.id && a.origin === 'manual').length;
             return (
-              <div key={s.id} className="rounded-xl border border-[#E2E8F0] bg-[#F8FAF9] p-4 space-y-2.5 text-xs">
+              <div key={s.id} className="rounded-xl border border-[#E2E8F0] bg-[#F3F6FC] p-4 space-y-2.5 text-xs">
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <p className="text-sm font-bold text-[#0F172A]">{s.fullName}</p>
@@ -378,11 +378,11 @@ export function AdminStaffView({ data, onRefresh }: { data: WorkspacePayload; on
                 </div>
                 <div className="grid grid-cols-2 gap-1.5 tabular-nums text-[#334155]">
                   <span>Assigned Leads: <strong>{assigned}</strong></span>
-                  <span>Converted: <strong className="text-[#047857]">{converted}</strong></span>
+                  <span>Converted: <strong className="text-[#2F6BFF]">{converted}</strong></span>
                   <span>Lost: <strong className="text-red-600">{lost}</strong></span>
                   <span>Inspections: <strong>{inspections}</strong></span>
                   <span>Reports ({perfReportStatusFilter === 'All' ? 'All' : 'Filtered'}): <strong>{staffReports.length}</strong></span>
-                  <span>Confirmed Reports: <strong className="text-[#047857]">{confirmed}</strong></span>
+                  <span>Confirmed Reports: <strong className="text-[#2F6BFF]">{confirmed}</strong></span>
                   <span>Need Revision: <strong className="text-amber-700">{revision}</strong></span>
                   <span>Manually Recorded: <strong>{manualCalls}</strong></span>
                 </div>
@@ -423,7 +423,7 @@ export function AdminStaffView({ data, onRefresh }: { data: WorkspacePayload; on
                   readOnly
                   value={loadingNextCode ? 'Generating...' : staffId}
                   placeholder="PGE-STAFF-0001"
-                  className="font-mono bg-[#F8FAF9]"
+                  className="font-mono bg-[#F3F6FC]"
                 />
                 <Button
                   type="button"
@@ -662,8 +662,8 @@ export function AdminReportsView({ data }: { data: WorkspacePayload }) {
             const leads = data.leads.filter((l) => l.phase === phase).length;
             const sales = data.sales.filter((s) => s.phase === phase).length;
             return (
-              <div key={phase} className="rounded-xl bg-[#F8FAF9] border border-[#E2E8F0] p-4 space-y-1 text-xs tabular-nums">
-                <p className="text-sm font-bold text-[#064E3B]">{phase}</p>
+              <div key={phase} className="rounded-xl bg-[#F3F6FC] border border-[#E2E8F0] p-4 space-y-1 text-xs tabular-nums">
+                <p className="text-sm font-bold text-[#0B1530]">{phase}</p>
                 <p>Properties: <strong>{props}</strong></p>
                 <p>Leads: <strong>{leads}</strong></p>
                 <p>Sales: <strong>{sales}</strong></p>
@@ -762,7 +762,7 @@ export function AdminSettingsView({ data, onRefresh }: { data: WorkspacePayload;
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="text-base font-bold text-[#0F172A] flex items-center gap-2">
-              <FileSpreadsheet className="w-4 h-4 text-[#047857]" />
+              <FileSpreadsheet className="w-4 h-4 text-[#2F6BFF]" />
               Google Sheets Integration
             </h2>
             <p className="text-xs text-[#64748B] mt-1">
@@ -795,7 +795,7 @@ export function AdminSettingsView({ data, onRefresh }: { data: WorkspacePayload;
                 onChange={(e) =>
                   setSheets({ ...sheets, syncEntities: { ...sheets.syncEntities, [key]: e.target.checked } })
                 }
-                className="accent-[#047857]"
+                className="accent-[#2F6BFF]"
               />
               <span className="capitalize">{key.replace(/([A-Z])/g, ' $1')}</span>
             </label>
@@ -993,7 +993,7 @@ function SupabaseStatusCard() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-base font-bold text-[#0F172A] flex items-center gap-2">
-            <Database className="w-4 h-4 text-[#047857]" />
+            <Database className="w-4 h-4 text-[#2F6BFF]" />
             Supabase Database &amp; Storage
           </h2>
           <p className="text-xs text-[#64748B] mt-1">
@@ -1059,7 +1059,7 @@ function SupabaseStatusCard() {
       )}
 
       <div className="grid md:grid-cols-2 gap-4">
-        <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAF9] p-4 space-y-2.5">
+        <div className="rounded-xl border border-[#E2E8F0] bg-[#F3F6FC] p-4 space-y-2.5">
           <h3 className="text-xs font-bold uppercase tracking-wider text-[#475569]">
             Server Environment &amp; Security
           </h3>
@@ -1083,7 +1083,7 @@ function SupabaseStatusCard() {
           </div>
         </div>
 
-        <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAF9] p-4 space-y-2.5">
+        <div className="rounded-xl border border-[#E2E8F0] bg-[#F3F6FC] p-4 space-y-2.5">
           <h3 className="text-xs font-bold uppercase tracking-wider text-[#475569] flex items-center gap-1.5">
             <HardDrive className="w-3.5 h-3.5" />
             Database Schema &amp; Storage Buckets

@@ -61,37 +61,37 @@ export function ConsultationPage() {
     <CustomerLayout whatsappNumber={config?.settings.whatsappNumber}>
       <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-12 grid lg:grid-cols-12 gap-8 items-start">
         <div className="lg:col-span-5 space-y-5">
-          <p className="text-xs font-semibold text-[#047857]">Advisory Desk</p>
-          <h1 className="text-3xl font-extrabold text-[#0F172A]">Book a Real Estate Consultation</h1>
-          <p className="text-sm text-[#64748B] leading-relaxed">
+          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#2F6BFF]">Advisory Desk</p>
+          <h1 className="text-3xl font-extrabold text-[#0B1530]">Book a Real Estate Consultation</h1>
+          <p className="text-sm text-[#667085] leading-relaxed">
             Speak directly with our advisory team regarding property purchase, land acquisition, rentals, or investment planning across Phase 1, Phase 2, and Phase 3.
           </p>
 
-          <div className="rounded-2xl bg-[#064E3B] text-white p-6 space-y-4">
+          <div className="rounded-2xl bg-[#0B1530] text-white p-6 space-y-4 shadow-[0_14px_34px_-16px_rgba(11,21,48,0.4)]">
             <div className="flex items-center justify-between border-b border-white/15 pb-3">
-              <span className="text-xs text-[#D1FAE5]/80">Consultation Fee</span>
+              <span className="text-xs text-[#CBD5E1]">Consultation Fee</span>
               <span className="text-lg font-bold tabular-nums">
                 {feeMode === 'Paid' ? formatNaira(feeAmount) : 'Free Session'}
               </span>
             </div>
-            <div className="flex items-start gap-3 text-xs text-[#D1FAE5]/85">
-              <Calendar className="w-4 h-4 text-[#6EE7B7] shrink-0 mt-0.5" />
+            <div className="flex items-start gap-3 text-xs text-[#E2E8F0]">
+              <Calendar className="w-4 h-4 text-[#60A5FA] shrink-0 mt-0.5" />
               <span>Submit your preferred date and time without creating an account.</span>
             </div>
-            <div className="flex items-start gap-3 text-xs text-[#D1FAE5]/85">
-              <Clock className="w-4 h-4 text-[#6EE7B7] shrink-0 mt-0.5" />
+            <div className="flex items-start gap-3 text-xs text-[#E2E8F0]">
+              <Clock className="w-4 h-4 text-[#60A5FA] shrink-0 mt-0.5" />
               <span>Booking requests are reviewed and confirmed by our office team.</span>
             </div>
           </div>
         </div>
 
-        <div className="lg:col-span-7 rounded-2xl bg-white border border-[#E2E8F0] p-6 sm:p-8">
+        <div className="lg:col-span-7 pge-card p-6 sm:p-8">
           {bookingRef ? (
             <div className="py-10 text-center">
-              <CheckCircle2 className="w-10 h-10 text-[#047857] mx-auto mb-3" />
-              <h2 className="text-xl font-bold text-[#064E3B]">Consultation Request Saved</h2>
-              <p className="mt-1 text-sm text-[#334155]">Booking Reference: <span className="font-mono font-semibold">{bookingRef}</span></p>
-              <p className="mt-2 text-xs text-[#64748B]">Status: Pending Review. No payment has been processed online.</p>
+              <CheckCircle2 className="w-10 h-10 text-[#2F6BFF] mx-auto mb-3" />
+              <h2 className="text-xl font-bold text-[#0B1530]">Consultation Request Saved</h2>
+              <p className="mt-1 text-sm text-[#344054]">Booking Reference: <span className="font-mono font-semibold">{bookingRef}</span></p>
+              <p className="mt-2 text-xs text-[#667085]">Status: Pending Review. No payment has been processed online.</p>
               <Button variant="outline" className="mt-6" onClick={() => setBookingRef(null)}>Book Another Session</Button>
             </div>
           ) : (

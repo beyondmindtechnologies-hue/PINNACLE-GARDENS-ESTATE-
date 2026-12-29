@@ -8,6 +8,26 @@ export function getAuthToken(): string | null {
   return inMemoryToken;
 }
 
+export class ApiError extends Error {
+  status: number;
+  retryAfterSec?: number;
+  remainingAttempts?: number;
+  locked?: boolean;
+
+  constructor(
+    message: string,
+    status: number,
+    meta?: { retryAfterSec?: number; remainingAttempts?: number; locked?: boolean }
+  ) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.retryAfterSec = meta?.retryAfterSec;
+    this.remainingAttempts = meta?.remainingAttempts;
+    this.locked = meta?.locked;
+  }
+}
+
 export async function apiRequest<T>(
   path: string,
   options: RequestInit = {}
@@ -28,15 +48,31 @@ export async function apiRequest<T>(
 
   if (res.headers.get('content-type')?.includes('text/csv')) {
     if (!res.ok) {
-      throw new Error('Failed to export file.');
+      throw new ApiError('Failed to export file.', res.status);
     }
     return (await res.text()) as unknown as T;
   }
 
-  const data = await res.json().catch(() => ({}));
+  const data = (await res.json().catch(() => ({}))) as {
+    error?: string;
+    retryAfterSec?: number;
+    remainingAttempts?: number;
+    locked?: boolean;
+  };
   if (!res.ok) {
-    const message = (data as { error?: string })?.error || `Request failed (${res.status}).`;
-    throw new Error(message);
+    const headerRetry = Number(res.headers.get('Retry-After'));
+    const retryAfterSec =
+      typeof data.retryAfterSec === 'number' && Number.isFinite(data.retryAfterSec)
+        ? data.retryAfterSec
+        : Number.isFinite(headerRetry) && headerRetry > 0
+          ? headerRetry
+          : undefined;
+    const message = data?.error || `Request failed (${res.status}).`;
+    throw new ApiError(message, res.status, {
+      retryAfterSec,
+      remainingAttempts: data?.remainingAttempts,
+      locked: data?.locked,
+    });
   }
   return data as T;
 }

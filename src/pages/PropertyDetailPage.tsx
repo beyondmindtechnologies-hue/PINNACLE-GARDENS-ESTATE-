@@ -75,17 +75,17 @@ export function PropertyDetailPage() {
   return (
     <CustomerLayout whatsappNumber={config?.settings.whatsappNumber}>
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <Link to="/properties" className="inline-flex items-center gap-1.5 text-sm font-medium text-[#047857] hover:underline mb-6">
+        <Link to="/properties" className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#2F6BFF] hover:underline mb-6">
           <ArrowLeft className="w-4 h-4" />
           Back to Properties
         </Link>
 
         {loading ? (
-          <div className="h-96 rounded-2xl bg-white border border-[#E2E8F0] animate-pulse" />
+          <div className="h-96 rounded-2xl pge-skeleton border border-[rgba(47,107,255,0.14)]" />
         ) : error || !property ? (
-          <div className="rounded-2xl bg-red-50 border border-red-200 p-8 text-center">
-            <h2 className="text-lg font-bold text-red-800">{error || 'Listing not found'}</h2>
-            <Link to="/properties" className="mt-4 inline-block text-sm font-semibold text-[#064E3B] underline">
+          <div className="rounded-2xl bg-[#FEF3F2] border border-[#FECDCA] p-8 text-center">
+            <h2 className="text-lg font-bold text-[#B42318]">{error || 'Listing not found'}</h2>
+            <Link to="/properties" className="mt-4 inline-block text-sm font-semibold text-[#0B1530] underline">
               Browse available properties
             </Link>
           </div>
@@ -93,8 +93,8 @@ export function PropertyDetailPage() {
           <div className="grid lg:grid-cols-12 gap-8 items-start">
             {/* Left Gallery & Details */}
             <div className="lg:col-span-7 space-y-6">
-              <div className="rounded-2xl overflow-hidden bg-white border border-[#E2E8F0]">
-                <div className="aspect-[4/3] bg-slate-100">
+              <div className="pge-card overflow-hidden">
+                <div className="aspect-[4/3] bg-[#E5ECF6]">
                   <SafeImage
                     src={property.images[activeImg] || property.images[0]}
                     alt={property.title}
@@ -109,7 +109,7 @@ export function PropertyDetailPage() {
                         type="button"
                         onClick={() => setActiveImg(i)}
                         className={`w-24 aspect-[4/3] rounded-lg overflow-hidden shrink-0 border-2 transition-colors cursor-pointer ${
-                          activeImg === i ? 'border-[#047857]' : 'border-transparent opacity-75 hover:opacity-100'
+                          activeImg === i ? 'border-[#2F6BFF]' : 'border-transparent opacity-75 hover:opacity-100'
                         }`}
                       >
                         <SafeImage src={img} alt={`${property.title} view ${i + 1}`} className="w-full h-full object-cover" />
@@ -119,87 +119,86 @@ export function PropertyDetailPage() {
                 )}
               </div>
 
-              <div className="rounded-2xl bg-white border border-[#E2E8F0] p-6 sm:p-8 space-y-6">
+              <div className="pge-card p-6 sm:p-8 space-y-6">
                 <div>
-                  <div className="flex flex-wrap items-center gap-2 text-xs text-[#64748B] mb-2">
-                    <span className="font-mono font-medium text-[#064E3B]">{property.referenceCode}</span>
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-[#667085] mb-2">
+                    <span className="font-mono font-semibold text-[#2F6BFF]">{property.referenceCode}</span>
                     <span>·</span>
                     <span>{property.category}</span>
                     <span>·</span>
                     <span>{property.phase}</span>
                     <StatusText status={property.availability} />
-                    {property.isDemoRecord && <StatusText status="Demo Record" />}
                   </div>
-                  <h1 className="text-2xl sm:text-3xl font-extrabold text-[#0F172A]">{property.title}</h1>
-                  <p className="mt-2 flex items-center gap-1.5 text-sm text-[#64748B]">
-                    <MapPin className="w-4 h-4 text-[#047857]" />
+                  <h1 className="text-2xl sm:text-3xl font-extrabold text-[#0B1530]">{property.title}</h1>
+                  <p className="mt-2 flex items-center gap-1.5 text-sm text-[#667085]">
+                    <MapPin className="w-4 h-4 text-[#2F6BFF]" />
                     {property.location}
                   </p>
-                  <p className="mt-4 text-3xl font-extrabold text-[#064E3B] tabular-nums">
+                  <p className="mt-4 text-3xl font-extrabold text-[#0B1530] tabular-nums">
                     {formatNaira(property.price)}
-                    {property.pricePeriod === 'per year' && <span className="text-sm font-medium text-[#64748B]"> / year</span>}
+                    {property.pricePeriod === 'per year' && <span className="text-sm font-medium text-[#667085]"> / year</span>}
                   </p>
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 py-4 border-y border-[#E2E8F0] text-sm">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 py-4 border-y border-[#E5ECF6] text-sm">
                   <div>
-                    <p className="text-xs text-[#64748B]">Type</p>
-                    <p className="font-semibold text-[#0F172A] mt-0.5">{property.propertyType}</p>
+                    <p className="text-xs text-[#667085]">Type</p>
+                    <p className="font-semibold text-[#0B1530] mt-0.5">{property.propertyType}</p>
                   </div>
                   <div>
-                    <p className="text-xs text-[#64748B]">Plot Size</p>
-                    <p className="font-semibold text-[#0F172A] mt-0.5 flex items-center gap-1 tabular-nums">
-                      <Maximize2 className="w-3.5 h-3.5 text-[#047857]" />
+                    <p className="text-xs text-[#667085]">Plot Size</p>
+                    <p className="font-semibold text-[#0B1530] mt-0.5 flex items-center gap-1 tabular-nums">
+                      <Maximize2 className="w-3.5 h-3.5 text-[#2F6BFF]" />
                       {property.plotSizeSqm} m²
                     </p>
                   </div>
                   <div>
-                    <p className="text-xs text-[#64748B]">Bedrooms</p>
-                    <p className="font-semibold text-[#0F172A] mt-0.5 flex items-center gap-1 tabular-nums">
-                      <BedDouble className="w-3.5 h-3.5 text-[#047857]" />
+                    <p className="text-xs text-[#667085]">Bedrooms</p>
+                    <p className="font-semibold text-[#0B1530] mt-0.5 flex items-center gap-1 tabular-nums">
+                      <BedDouble className="w-3.5 h-3.5 text-[#2F6BFF]" />
                       {property.bedrooms ?? 'N/A'}
                     </p>
                   </div>
                   <div>
-                    <p className="text-xs text-[#64748B]">Bathrooms</p>
-                    <p className="font-semibold text-[#0F172A] mt-0.5 flex items-center gap-1 tabular-nums">
-                      <Bath className="w-3.5 h-3.5 text-[#047857]" />
+                    <p className="text-xs text-[#667085]">Bathrooms</p>
+                    <p className="font-semibold text-[#0B1530] mt-0.5 flex items-center gap-1 tabular-nums">
+                      <Bath className="w-3.5 h-3.5 text-[#2F6BFF]" />
                       {property.bathrooms ?? 'N/A'}
                     </p>
                   </div>
                 </div>
 
                 <div>
-                  <h2 className="text-base font-bold text-[#0F172A] mb-2">Overview</h2>
-                  <p className="text-sm text-[#475569] leading-relaxed">{property.description}</p>
+                  <h2 className="text-base font-bold text-[#0B1530] mb-2">Overview</h2>
+                  <p className="text-sm text-[#475467] leading-relaxed">{property.description}</p>
                 </div>
 
                 <div>
-                  <h2 className="text-base font-bold text-[#0F172A] mb-3">Key Features</h2>
+                  <h2 className="text-base font-bold text-[#0B1530] mb-3">Key Features</h2>
                   <div className="grid sm:grid-cols-2 gap-2.5">
                     {property.features.map((f) => (
-                      <div key={f} className="flex items-center gap-2 text-sm text-[#334155]">
-                        <Check className="w-4 h-4 text-[#047857] shrink-0" />
+                      <div key={f} className="flex items-center gap-2 text-sm text-[#344054]">
+                        <Check className="w-4 h-4 text-[#2F6BFF] shrink-0" />
                         <span>{f}</span>
                       </div>
                     ))}
                   </div>
                 </div>
 
-                <div className="rounded-xl bg-[#F0FDF4] border border-[#10B981]/25 p-4 text-xs text-[#064E3B]">
+                <div className="rounded-xl bg-[#EBF1FF] border border-[#C7D7FE] p-4 text-xs text-[#0B1530]">
                   <strong>Title &amp; Documentation Note:</strong> {property.titleDocumentNote}
                 </div>
               </div>
             </div>
 
             {/* Right Interactive Enquiry / Inspection Panel */}
-            <div className="lg:col-span-5 lg:sticky lg:top-24 rounded-2xl bg-white border border-[#E2E8F0] overflow-hidden">
-              <div className="grid grid-cols-2 border-b border-[#E2E8F0] bg-[#F8FAF9] p-1.5 gap-1.5">
+            <div className="lg:col-span-5 lg:sticky lg:top-24 pge-card overflow-hidden">
+              <div className="grid grid-cols-2 border-b border-[#E5ECF6] bg-[#F3F6FC] p-1.5 gap-1.5">
                 <button
                   type="button"
                   onClick={() => setActiveTab('enquire')}
                   className={`py-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
-                    activeTab === 'enquire' ? 'bg-[#064E3B] text-white' : 'text-[#475569] hover:text-[#064E3B]'
+                    activeTab === 'enquire' ? 'bg-[#2F6BFF] text-white' : 'text-[#475467] hover:text-[#0B1530]'
                   }`}
                 >
                   {property.listingType === 'Rent' ? 'Rental Enquiry' : 'Property Enquiry'}
@@ -208,7 +207,7 @@ export function PropertyDetailPage() {
                   type="button"
                   onClick={() => setActiveTab('inspect')}
                   className={`py-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
-                    activeTab === 'inspect' ? 'bg-[#064E3B] text-white' : 'text-[#475569] hover:text-[#064E3B]'
+                    activeTab === 'inspect' ? 'bg-[#2F6BFF] text-white' : 'text-[#475467] hover:text-[#0B1530]'
                   }`}
                 >
                   Book Inspection
@@ -223,16 +222,16 @@ export function PropertyDetailPage() {
                     <PurchaseEnquiryWizard property={property} settings={config?.settings} paymentPlans={config?.paymentPlans} />
                   )
                 ) : insRef ? (
-                  <div className="rounded-xl bg-[#F0FDF4] border border-[#10B981]/30 p-6 text-center">
-                    <Calendar className="w-8 h-8 text-[#047857] mx-auto mb-2" />
-                    <h3 className="text-base font-bold text-[#064E3B]">Inspection Request Submitted</h3>
-                    <p className="mt-1 text-sm text-[#334155]">Ref: <span className="font-mono font-semibold">{insRef}</span></p>
-                    <p className="mt-2 text-xs text-[#64748B]">Status: Requested — not yet confirmed. Our team will reach out to schedule your exact visit time.</p>
+                  <div className="rounded-xl bg-[#EBF1FF] border border-[#C7D7FE] p-6 text-center">
+                    <Calendar className="w-8 h-8 text-[#2F6BFF] mx-auto mb-2" />
+                    <h3 className="text-base font-bold text-[#0B1530]">Inspection Request Submitted</h3>
+                    <p className="mt-1 text-sm text-[#344054]">Ref: <span className="font-mono font-semibold">{insRef}</span></p>
+                    <p className="mt-2 text-xs text-[#667085]">Status: Requested — not yet confirmed. Our team will reach out to schedule your exact visit time.</p>
                   </div>
                 ) : (
                   <form onSubmit={handleInspection} className="space-y-4">
-                    <p className="text-xs text-[#64748B]">
-                      Request a site visit for <strong className="text-[#0F172A]">{property.title}</strong>. All inspection requests require team confirmation before scheduling.
+                    <p className="text-xs text-[#667085]">
+                      Request a site visit for <strong className="text-[#0B1530]">{property.title}</strong>. All inspection requests require team confirmation before scheduling.
                     </p>
                     <div><FieldLabel required>Full Name</FieldLabel><TextInput required value={insName} onChange={(e) => setInsName(e.target.value)} /></div>
                     <div><FieldLabel required>Phone Number</FieldLabel><TextInput required value={insPhone} onChange={(e) => setInsPhone(e.target.value)} /></div>
@@ -248,8 +247,8 @@ export function PropertyDetailPage() {
                   </form>
                 )}
 
-                <div className="mt-5 pt-4 border-t border-[#E2E8F0] text-center">
-                  <Link to="/consultation" className="text-xs font-semibold text-[#047857] hover:underline">
+                <div className="mt-5 pt-4 border-t border-[#E5ECF6] text-center">
+                  <Link to="/consultation" className="text-xs font-semibold text-[#2F6BFF] hover:underline">
                     Prefer to speak with an advisor first? Book a consultation →
                   </Link>
                 </div>

@@ -207,14 +207,14 @@ export function PurchaseEnquiryWizard({
       `Hello Pinnacle Garden Estate, my enquiry reference is ${submittedRef}. I enquired about ${property?.title || propertyType || propertyCategory}.`
     )}`;
     return (
-      <div className="rounded-2xl bg-[#F0FDF4] border border-[#10B981]/30 p-6 text-center">
-        <div className="w-12 h-12 rounded-full bg-[#D1FAE5] text-[#047857] flex items-center justify-center mx-auto mb-3">
+      <div className="rounded-2xl bg-[#F3F6FC] border border-[#2F6BFF]/30 p-6 text-center">
+        <div className="w-12 h-12 rounded-full bg-[#EBF1FF] text-[#2F6BFF] flex items-center justify-center mx-auto mb-3">
           <CheckCircle2 className="w-6 h-6" />
         </div>
-        <h3 className="text-lg font-bold text-[#064E3B]">Property Enquiry Saved</h3>
+        <h3 className="text-lg font-bold text-[#0B1530]">Property Enquiry Saved</h3>
         <p className="mt-1 text-sm text-[#334155]">
           Your reference number is{' '}
-          <span className="font-mono font-semibold text-[#064E3B]">{submittedRef}</span>.
+          <span className="font-mono font-semibold text-[#0B1530]">{submittedRef}</span>.
         </p>
         <p className="mt-2 text-xs text-[#64748B]">
           Our team has received your enquiry in the CRM pipeline and will reach out via {preferredContactMethod}. Any requested inspection date remains pending confirmation.
@@ -224,7 +224,7 @@ export function PurchaseEnquiryWizard({
             href={waUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#064E3B] text-white text-sm font-semibold hover:bg-[#047857]"
+            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#0B1530] text-white text-sm font-semibold hover:bg-[#2F6BFF]"
           >
             <MessageCircle className="w-4 h-4" />
             Continue on WhatsApp
@@ -249,7 +249,7 @@ export function PurchaseEnquiryWizard({
         </div>
         <div className="h-1.5 rounded-full bg-[#E2E8F0] overflow-hidden">
           <div
-            className="h-full bg-[#047857] transition-all duration-200"
+            className="h-full bg-[#2F6BFF] transition-all duration-200"
             style={{ width: `${(step / 7) * 100}%` }}
           />
         </div>
@@ -430,7 +430,7 @@ export function PurchaseEnquiryWizard({
             </p>
           </div>
           {(paymentPreference === 'Instalment Payment' || paymentPreference === 'Initial Deposit + Balance') && (
-            <div className="grid sm:grid-cols-2 gap-4 rounded-xl bg-[#F0FDF4] p-4 border border-[#D1FAE5]">
+            <div className="grid sm:grid-cols-2 gap-4 rounded-xl bg-[#F3F6FC] p-4 border border-[#EBF1FF]">
               <div>
                 <FieldLabel>Preferred Initial Deposit (₦)</FieldLabel>
                 <TextInput type="number" min={0} value={initialDeposit} onChange={(e) => setInitialDeposit(e.target.value)} />
@@ -503,7 +503,7 @@ export function PurchaseEnquiryWizard({
 
       {step === 7 && (
         <div className="space-y-4">
-          <div className="rounded-xl bg-[#F8FAF9] border border-[#E2E8F0] p-4 text-sm space-y-2">
+          <div className="rounded-xl bg-[#F3F6FC] border border-[#E2E8F0] p-4 text-sm space-y-2">
             <div className="flex justify-between gap-4"><span className="text-[#64748B]">Applicant</span><span className="font-medium text-right">{fullName} · {phone}</span></div>
             <div className="flex justify-between gap-4"><span className="text-[#64748B]">Interest</span><span className="font-medium text-right">{propertyCategory} — {propertyType || '—'} ({phase || 'Other'})</span></div>
             {plotSize && <div className="flex justify-between gap-4"><span className="text-[#64748B]">Size</span><span className="font-medium text-right">{plotSize}</span></div>}
@@ -518,7 +518,7 @@ export function PurchaseEnquiryWizard({
               type="checkbox"
               checked={consent}
               onChange={(e) => setConsent(e.target.checked)}
-              className="mt-0.5 accent-[#047857] w-4 h-4 rounded"
+              className="mt-0.5 accent-[#2F6BFF] w-4 h-4 rounded"
             />
             <span>
               I consent to Pinnacle Garden Estate contacting me via phone, WhatsApp, or email regarding this enquiry. I understand submitted details are saved to the estate CRM for follow-up.
@@ -644,9 +644,9 @@ export function RentalEnquiryForm({
 
   if (ref) {
     return (
-      <div className="rounded-2xl bg-[#F0FDF4] border border-[#10B981]/30 p-6 text-center">
-        <CheckCircle2 className="w-8 h-8 text-[#047857] mx-auto mb-2" />
-        <h3 className="text-base font-bold text-[#064E3B]">Rental Enquiry Submitted</h3>
+      <div className="rounded-2xl bg-[#F3F6FC] border border-[#2F6BFF]/30 p-6 text-center">
+        <CheckCircle2 className="w-8 h-8 text-[#2F6BFF] mx-auto mb-2" />
+        <h3 className="text-base font-bold text-[#0B1530]">Rental Enquiry Submitted</h3>
         <p className="mt-1 text-sm text-[#334155]">Reference: <span className="font-mono font-semibold">{ref}</span></p>
       </div>
     );
@@ -726,7 +726,7 @@ export function RentalEnquiryForm({
         <div className="sm:col-span-2"><FieldLabel>Additional Notes</FieldLabel><TextAreaInput rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} /></div>
       </div>
       <label className="flex items-start gap-2.5 text-xs text-[#334155]">
-        <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-0.5 accent-[#047857] w-4 h-4" />
+        <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-0.5 accent-[#2F6BFF] w-4 h-4" />
         <span>I consent to Pinnacle Garden Estate contacting me about this rental enquiry.</span>
       </label>
       <Button type="submit" disabled={submitting} className="w-full">

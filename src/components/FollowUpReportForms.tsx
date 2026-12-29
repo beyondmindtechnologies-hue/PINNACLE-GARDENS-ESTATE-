@@ -235,8 +235,8 @@ export function FollowUpReportModal({
         )}
 
         {/* Section A — Auto-populated */}
-        <section className="rounded-xl bg-[#F0FDF4] border border-[#10B981]/25 p-4">
-          <h3 className="text-xs font-semibold text-[#064E3B] uppercase tracking-wider mb-3">
+        <section className="rounded-xl bg-[#F3F6FC] border border-[#2F6BFF]/25 p-4">
+          <h3 className="text-xs font-semibold text-[#0B1530] uppercase tracking-wider mb-3">
             Section A — Lead &amp; Staff Reference (Auto-Populated)
           </h3>
           <div className="grid sm:grid-cols-3 gap-3 text-xs">
@@ -250,7 +250,7 @@ export function FollowUpReportModal({
             </div>
             <div>
               <span className="text-[#64748B] block">Lead Reference ID</span>
-              <span className="font-mono font-semibold text-[#064E3B]">{lead.enquiryRef}</span>
+              <span className="font-mono font-semibold text-[#0B1530]">{lead.enquiryRef}</span>
             </div>
             <div className="sm:col-span-2">
               <span className="text-[#64748B] block">Interested Property</span>
@@ -267,7 +267,7 @@ export function FollowUpReportModal({
 
         {/* Section B — Contact Status */}
         <section>
-          <h3 className="text-xs font-semibold text-[#064E3B] uppercase tracking-wider mb-3">
+          <h3 className="text-xs font-semibold text-[#0B1530] uppercase tracking-wider mb-3">
             Section B — Contact Status
           </h3>
           <div className="grid sm:grid-cols-3 gap-4">
@@ -339,7 +339,7 @@ export function FollowUpReportModal({
 
         {/* Section C — Customer Progress */}
         <section>
-          <h3 className="text-xs font-semibold text-[#064E3B] uppercase tracking-wider mb-3">
+          <h3 className="text-xs font-semibold text-[#0B1530] uppercase tracking-wider mb-3">
             Section C — Customer Progress
           </h3>
           <div className="grid sm:grid-cols-3 gap-4">
@@ -419,7 +419,7 @@ export function FollowUpReportModal({
 
         {/* Section D — Follow-up Report Details */}
         <section>
-          <h3 className="text-xs font-semibold text-[#064E3B] uppercase tracking-wider mb-3">
+          <h3 className="text-xs font-semibold text-[#0B1530] uppercase tracking-wider mb-3">
             Section D — Follow-up Report Summary &amp; Next Steps
           </h3>
           <div className="space-y-4">
@@ -492,14 +492,14 @@ export function FollowUpReportModal({
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <p className="text-xs font-medium text-[#0F172A] flex items-center gap-1.5">
-                    <Upload className="w-4 h-4 text-[#047857]" />
+                    <Upload className="w-4 h-4 text-[#2F6BFF]" />
                     Supporting Document (Optional)
                   </p>
                   <p className="text-[11px] text-[#64748B] mt-0.5">
                     PDF, JPG, PNG, or DOCX — maximum 5 MB. Stored privately for authorized download only.
                   </p>
                 </div>
-                <label className="inline-flex items-center gap-1.5 rounded-xl border border-[#064E3B]/20 bg-white px-3.5 py-2 text-xs font-medium text-[#064E3B] hover:bg-[#F0FDF4] cursor-pointer">
+                <label className="inline-flex items-center gap-1.5 rounded-xl border border-[#0B1530]/20 bg-white px-3.5 py-2 text-xs font-medium text-[#0B1530] hover:bg-[#F3F6FC] cursor-pointer">
                   <Paperclip className="w-3.5 h-3.5" />
                   <span>{attachment ? 'Replace File' : 'Attach File'}</span>
                   <input
@@ -513,7 +513,7 @@ export function FollowUpReportModal({
               {fileError && <p className="mt-2 text-xs font-medium text-red-600">{fileError}</p>}
               {attachment && (
                 <div className="mt-3 flex items-center justify-between rounded-lg bg-white border border-[#E2E8F0] px-3 py-2 text-xs">
-                  <span className="truncate font-medium text-[#064E3B]">{attachment.originalName}</span>
+                  <span className="truncate font-medium text-[#0B1530]">{attachment.originalName}</span>
                   <button
                     type="button"
                     onClick={() => setAttachment(null)}
@@ -663,10 +663,10 @@ export function AdditionalReportModal({
       maxWidth="max-w-xl"
     >
       <form onSubmit={handleSubmit} className="space-y-4">
-        <div className="rounded-xl bg-[#F0FDF4] border border-[#10B981]/25 p-3 grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
+        <div className="rounded-xl bg-[#F3F6FC] border border-[#2F6BFF]/25 p-3 grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
           <div>
             <span className="text-[#64748B] block">Lead Ref</span>
-            <span className="font-mono font-semibold text-[#064E3B]">{lead.enquiryRef}</span>
+            <span className="font-mono font-semibold text-[#0B1530]">{lead.enquiryRef}</span>
           </div>
           <div>
             <span className="text-[#64748B] block">Customer</span>
@@ -782,7 +782,7 @@ export function AdditionalReportModal({
           <span className="text-xs text-[#64748B] truncate">
             {attachment ? `Attached: ${attachment.originalName}` : 'Optional file (PDF/JPG/PNG/DOCX, max 5 MB)'}
           </span>
-          <label className="text-xs font-medium text-[#064E3B] hover:underline cursor-pointer shrink-0">
+          <label className="text-xs font-medium text-[#0B1530] hover:underline cursor-pointer shrink-0">
             {attachment ? 'Change File' : 'Attach File'}
             <input
               type="file"
@@ -849,29 +849,29 @@ export function ReportDetailModal({
       <div className="space-y-5">
         {/* CEO Verification Indicator */}
         {report.reviewStatus === 'Confirmed by CEO' && (
-          <div className="rounded-xl bg-[#064E3B] text-white p-4 flex flex-wrap items-start justify-between gap-3">
+          <div className="rounded-xl bg-[#0B1530] text-white p-4 flex flex-wrap items-start justify-between gap-3">
             <div className="flex items-start gap-3">
-              <div className="w-9 h-9 rounded-lg bg-[#10B981]/25 flex items-center justify-center shrink-0">
-                <ShieldCheck className="w-5 h-5 text-[#6EE7B7]" />
+              <div className="w-9 h-9 rounded-lg bg-[#2F6BFF]/25 flex items-center justify-center shrink-0">
+                <ShieldCheck className="w-5 h-5 text-[#93C5FD]" />
               </div>
               <div>
-                <p className="text-xs font-bold tracking-wider uppercase text-[#6EE7B7]">
+                <p className="text-xs font-bold tracking-wider uppercase text-[#93C5FD]">
                   Confirmed by CEO
                 </p>
                 <p className="text-sm font-semibold mt-0.5">{report.reviewedByName || 'CEO Administrator'}</p>
                 {confirmedDate && (
-                  <p className="text-xs text-[#D1FAE5]/85 tabular-nums mt-0.5">
+                  <p className="text-xs text-[#EBF1FF]/85 tabular-nums mt-0.5">
                     {confirmedDate.toLocaleDateString('en-NG')} at {confirmedDate.toLocaleTimeString('en-NG', { hour: '2-digit', minute: '2-digit' })}
                   </p>
                 )}
                 {report.reviewComment && (
-                  <p className="mt-2 text-xs text-[#F0FDF4] bg-white/10 rounded-lg px-3 py-2">
+                  <p className="mt-2 text-xs text-[#F3F6FC] bg-white/10 rounded-lg px-3 py-2">
                     &ldquo;{report.reviewComment}&rdquo;
                   </p>
                 )}
               </div>
             </div>
-            <CheckCircle2 className="w-6 h-6 text-[#6EE7B7] shrink-0" />
+            <CheckCircle2 className="w-6 h-6 text-[#93C5FD] shrink-0" />
           </div>
         )}
 
@@ -920,7 +920,7 @@ export function ReportDetailModal({
           <div className="rounded-xl bg-slate-50 p-3">
             <span className="text-[#64748B] block">Property &amp; Lead</span>
             <p className="font-semibold text-[#0F172A] mt-0.5">{report.interestedProperty}</p>
-            <p className="font-mono text-[#064E3B]">{report.leadRef}</p>
+            <p className="font-mono text-[#0B1530]">{report.leadRef}</p>
           </div>
           <div className="rounded-xl bg-slate-50 p-3">
             <span className="text-[#64748B] block">Submitted By</span>
@@ -1017,9 +1017,9 @@ export function ReportDetailModal({
         </div>
 
         {report.attachment && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#F0FDF4] border border-[#10B981]/25 p-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#F3F6FC] border border-[#2F6BFF]/25 p-3.5">
             <div className="flex items-center gap-2.5 min-w-0">
-              <FileText className="w-5 h-5 text-[#064E3B] shrink-0" />
+              <FileText className="w-5 h-5 text-[#0B1530] shrink-0" />
               <div className="min-w-0">
                 <p className="text-xs font-semibold text-[#0F172A] truncate">
                   {report.attachment.originalName}

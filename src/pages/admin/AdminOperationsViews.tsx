@@ -249,7 +249,7 @@ export function AdminPropertiesView({ data, onRefresh }: { data: WorkspacePayloa
 
       <div className="rounded-2xl bg-white border border-[#E2E8F0] overflow-x-auto">
         <table className="w-full text-sm text-left">
-          <thead className="bg-[#F8FAF9] text-xs text-[#64748B] border-b border-[#E2E8F0]">
+          <thead className="bg-[#F3F6FC] text-xs text-[#64748B] border-b border-[#E2E8F0]">
             <tr>
               <th className="px-4 py-3">Ref</th>
               <th className="px-4 py-3">Title</th>
@@ -262,15 +262,15 @@ export function AdminPropertiesView({ data, onRefresh }: { data: WorkspacePayloa
           </thead>
           <tbody className="divide-y divide-[#F1F5F9]">
             {data.properties.map((p) => (
-              <tr key={p.id} className="hover:bg-[#F8FAF9]">
-                <td className="px-4 py-3 font-mono text-xs text-[#064E3B] whitespace-nowrap">{p.referenceCode}</td>
+              <tr key={p.id} className="hover:bg-[#F3F6FC]">
+                <td className="px-4 py-3 font-mono text-xs text-[#0B1530] whitespace-nowrap">{p.referenceCode}</td>
                 <td className="px-4 py-3"><div className="font-semibold">{p.title}</div><div className="text-xs text-[#64748B]">{p.propertyType} · {p.listingType}</div></td>
                 <td className="px-4 py-3 text-xs">{p.phase}</td>
                 <td className="px-4 py-3 text-right font-semibold tabular-nums">{formatNaira(p.price)}</td>
                 <td className="px-4 py-3"><StatusText status={p.availability} /></td>
                 <td className="px-4 py-3 text-xs text-[#64748B]">{p.isDemoRecord ? 'Demo' : 'Verified'}</td>
                 <td className="px-4 py-3 text-right whitespace-nowrap space-x-2">
-                  <button type="button" onClick={() => startEdit(p)} className="text-xs font-semibold text-[#047857] hover:underline cursor-pointer">Edit</button>
+                  <button type="button" onClick={() => startEdit(p)} className="text-xs font-semibold text-[#2F6BFF] hover:underline cursor-pointer">Edit</button>
                   <button type="button" onClick={() => handleDelete(p)} className="text-xs font-semibold text-red-600 hover:underline cursor-pointer inline-flex items-center gap-0.5"><Trash2 className="w-3.5 h-3.5" /></button>
                 </td>
               </tr>
@@ -367,10 +367,10 @@ export function AdminPropertiesView({ data, onRefresh }: { data: WorkspacePayloa
           </div>
 
           {/* Multi-Image Upload & Gallery Manager */}
-          <div className="sm:col-span-2 space-y-3 rounded-xl bg-[#F8FAF9] border border-[#E2E8F0] p-4">
+          <div className="sm:col-span-2 space-y-3 rounded-xl bg-[#F3F6FC] border border-[#E2E8F0] p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <ImagePlus className="w-4 h-4 text-[#047857]" />
+                <ImagePlus className="w-4 h-4 text-[#2F6BFF]" />
                 <span className="text-xs font-semibold text-[#0F172A]">
                   Property Images ({images.length})
                 </span>
@@ -413,13 +413,13 @@ export function AdminPropertiesView({ data, onRefresh }: { data: WorkspacePayloa
                   <div
                     key={url + idx}
                     className={`rounded-xl overflow-hidden border bg-white ${
-                      idx === 0 ? 'border-[#047857] ring-1 ring-[#047857]/30' : 'border-[#E2E8F0]'
+                      idx === 0 ? 'border-[#2F6BFF] ring-1 ring-[#2F6BFF]/30' : 'border-[#E2E8F0]'
                     }`}
                   >
                     <div className="relative aspect-[4/3] bg-slate-100">
                       <SafeImage src={url} alt={`Property image ${idx + 1}`} className="w-full h-full object-cover" />
                       {idx === 0 && (
-                        <span className="absolute top-1.5 left-1.5 px-2 py-0.5 rounded bg-[#064E3B] text-white text-[10px] font-semibold">
+                        <span className="absolute top-1.5 left-1.5 px-2 py-0.5 rounded bg-[#0B1530] text-white text-[10px] font-semibold">
                           Cover
                         </span>
                       )}
@@ -436,7 +436,7 @@ export function AdminPropertiesView({ data, onRefresh }: { data: WorkspacePayloa
                       <button
                         type="button"
                         onClick={() => setCoverImage(idx)}
-                        className="w-full py-1.5 text-[11px] font-semibold text-[#047857] hover:bg-[#F0FDF4] flex items-center justify-center gap-1 cursor-pointer"
+                        className="w-full py-1.5 text-[11px] font-semibold text-[#2F6BFF] hover:bg-[#F3F6FC] flex items-center justify-center gap-1 cursor-pointer"
                       >
                         <Star className="w-3 h-3" /> Set as Cover
                       </button>
@@ -463,7 +463,7 @@ export function AdminPropertiesView({ data, onRefresh }: { data: WorkspacePayloa
 
           <div className="sm:col-span-2"><FieldLabel>Description</FieldLabel><TextAreaInput rows={3} value={description} onChange={(e) => setDescription(e.target.value)} /></div>
           <label className="sm:col-span-2 flex items-center gap-2 text-xs text-[#334155]">
-            <input type="checkbox" checked={isDemoRecord} onChange={(e) => setIsDemoRecord(e.target.checked)} className="accent-[#047857]" />
+            <input type="checkbox" checked={isDemoRecord} onChange={(e) => setIsDemoRecord(e.target.checked)} className="accent-[#2F6BFF]" />
             Mark as demonstration record (uncheck when verified company inventory)
           </label>
           <div className="sm:col-span-2"><Button type="submit" disabled={uploadingImages} className="w-full">{editing ? 'Save Changes' : 'Create Property'}</Button></div>
@@ -479,7 +479,7 @@ export function AdminCustomersView({ data }: { data: WorkspacePayload }) {
     <div className="space-y-4">
       <div className="rounded-2xl bg-white border border-[#E2E8F0] overflow-x-auto">
         <table className="w-full text-sm text-left">
-          <thead className="bg-[#F8FAF9] text-xs text-[#64748B] border-b border-[#E2E8F0]">
+          <thead className="bg-[#F3F6FC] text-xs text-[#64748B] border-b border-[#E2E8F0]">
             <tr><th className="px-4 py-3">Customer ID</th><th className="px-4 py-3">Name</th><th className="px-4 py-3">Phone</th><th className="px-4 py-3">Type</th><th className="px-4 py-3">Source</th><th className="px-4 py-3 text-right">History</th></tr>
           </thead>
           <tbody className="divide-y divide-[#F1F5F9]">
@@ -487,13 +487,13 @@ export function AdminCustomersView({ data }: { data: WorkspacePayload }) {
               <tr><td colSpan={6} className="px-4 py-10 text-center text-sm text-[#64748B]">No customers yet. Enquiries and staff leads automatically build customer profiles.</td></tr>
             ) : (
               data.customers.map((c) => (
-                <tr key={c.id} className="hover:bg-[#F8FAF9]">
-                  <td className="px-4 py-3 font-mono text-xs text-[#064E3B]">{c.customerCode}</td>
+                <tr key={c.id} className="hover:bg-[#F3F6FC]">
+                  <td className="px-4 py-3 font-mono text-xs text-[#0B1530]">{c.customerCode}</td>
                   <td className="px-4 py-3"><div className="font-semibold">{c.fullName}</div><div className="text-xs text-[#64748B]">{c.email || '—'}</div></td>
                   <td className="px-4 py-3 tabular-nums text-xs">{c.phone}</td>
                   <td className="px-4 py-3 text-xs">{c.customerType}</td>
                   <td className="px-4 py-3 text-xs text-[#64748B]">{c.leadSource}</td>
-                  <td className="px-4 py-3 text-right"><button type="button" onClick={() => setSelected(c)} className="text-xs font-semibold text-[#047857] hover:underline cursor-pointer">View Profile</button></td>
+                  <td className="px-4 py-3 text-right"><button type="button" onClick={() => setSelected(c)} className="text-xs font-semibold text-[#2F6BFF] hover:underline cursor-pointer">View Profile</button></td>
                 </tr>
               ))
             )}
@@ -504,7 +504,7 @@ export function AdminCustomersView({ data }: { data: WorkspacePayload }) {
       <Modal open={Boolean(selected)} onClose={() => setSelected(null)} title={selected?.fullName || 'Customer'} subtitle={selected?.customerCode}>
         {selected && (
           <div className="space-y-4 text-sm">
-            <div className="grid sm:grid-cols-2 gap-3 text-xs bg-[#F8FAF9] border border-[#E2E8F0] rounded-xl p-4">
+            <div className="grid sm:grid-cols-2 gap-3 text-xs bg-[#F3F6FC] border border-[#E2E8F0] rounded-xl p-4">
               <div><span className="text-[#64748B]">Phone:</span> <strong>{selected.phone}</strong></div>
               <div><span className="text-[#64748B]">WhatsApp:</span> <strong>{selected.whatsapp || '—'}</strong></div>
               <div><span className="text-[#64748B]">Email:</span> <strong>{selected.email || '—'}</strong></div>
@@ -545,7 +545,7 @@ export function AdminInspectionsView({ data, onRefresh }: { data: WorkspacePaylo
       <p className="text-xs text-[#64748B]">Public inspection requests arrive as <strong>Requested</strong> and are never automatically confirmed.</p>
       <div className="rounded-2xl bg-white border border-[#E2E8F0] overflow-x-auto">
         <table className="w-full text-sm text-left">
-          <thead className="bg-[#F8FAF9] text-xs text-[#64748B] border-b border-[#E2E8F0]">
+          <thead className="bg-[#F3F6FC] text-xs text-[#64748B] border-b border-[#E2E8F0]">
             <tr><th className="px-4 py-3">Client</th><th className="px-4 py-3">Property</th><th className="px-4 py-3">Requested Slot</th><th className="px-4 py-3">Assign Staff</th><th className="px-4 py-3">Status</th></tr>
           </thead>
           <tbody className="divide-y divide-[#F1F5F9]">
@@ -644,7 +644,7 @@ export function AdminPaymentsView({ data, onRefresh }: { data: WorkspacePayload;
 
       <div className="rounded-2xl bg-white border border-[#E2E8F0] overflow-x-auto">
         <table className="w-full text-sm text-left">
-          <thead className="bg-[#F8FAF9] text-xs text-[#64748B] border-b border-[#E2E8F0]">
+          <thead className="bg-[#F3F6FC] text-xs text-[#64748B] border-b border-[#E2E8F0]">
             <tr><th className="px-4 py-3">Ref</th><th className="px-4 py-3">Customer / Property</th><th className="px-4 py-3 text-right">Amount Paid</th><th className="px-4 py-3 text-right">Balance</th><th className="px-4 py-3">Verification</th><th className="px-4 py-3 text-right">Action</th></tr>
           </thead>
           <tbody className="divide-y divide-[#F1F5F9]">
@@ -659,7 +659,7 @@ export function AdminPaymentsView({ data, onRefresh }: { data: WorkspacePayload;
                   <td className="px-4 py-3 text-right tabular-nums text-xs">{formatNaira(p.outstandingBalance)}</td>
                   <td className="px-4 py-3"><StatusText status={p.verificationStatus} /></td>
                   <td className="px-4 py-3 text-right whitespace-nowrap space-x-2">
-                    <button type="button" onClick={() => verifyPayment(p.id, 'verified')} className="text-xs font-semibold text-[#047857] hover:underline cursor-pointer">Verify</button>
+                    <button type="button" onClick={() => verifyPayment(p.id, 'verified')} className="text-xs font-semibold text-[#2F6BFF] hover:underline cursor-pointer">Verify</button>
                     <button type="button" onClick={() => verifyPayment(p.id, 'rejected')} className="text-xs font-semibold text-red-600 hover:underline cursor-pointer">Reject</button>
                   </td>
                 </tr>
@@ -749,7 +749,7 @@ export function AdminInvestmentsView({ data, onRefresh }: { data: WorkspacePaylo
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm text-left">
-              <thead className="bg-[#F8FAF9] text-xs text-[#64748B] border-b border-[#E2E8F0]">
+              <thead className="bg-[#F3F6FC] text-xs text-[#64748B] border-b border-[#E2E8F0]">
                 <tr><th className="px-4 py-3">Ref</th><th className="px-4 py-3">Investor</th><th className="px-4 py-3">Plan</th><th className="px-4 py-3 text-right">Amount</th><th className="px-4 py-3 text-right">Projected Value</th></tr>
               </thead>
               <tbody className="divide-y divide-[#F1F5F9]">
@@ -759,7 +759,7 @@ export function AdminInvestmentsView({ data, onRefresh }: { data: WorkspacePaylo
                     <td className="px-4 py-3"><div className="font-semibold">{e.fullName}</div><div className="text-xs text-[#64748B]">{e.phone}</div></td>
                     <td className="px-4 py-3 text-xs">{e.investmentTitle}</td>
                     <td className="px-4 py-3 text-right tabular-nums">{formatNaira(e.amount)}</td>
-                    <td className="px-4 py-3 text-right tabular-nums font-semibold text-[#047857]">{formatNaira(e.projectedValue)}</td>
+                    <td className="px-4 py-3 text-right tabular-nums font-semibold text-[#2F6BFF]">{formatNaira(e.projectedValue)}</td>
                   </tr>
                 ))}
               </tbody>

@@ -1,25 +1,77 @@
 @import "tailwindcss";
 
 @theme {
-  --color-forest: #064E3B;
-  --color-forest-deep: #04382B;
-  --color-primary: #047857;
-  --color-emerald-brand: #10B981;
-  --color-mint: #D1FAE5;
-  --color-pale: #F0FDF4;
-  --color-ink: #0F172A;
-  --color-slate-muted: #64748B;
-  --color-line: #E2E8F0;
+  /* Core Pinnacle Gardens Estate Design System */
+  --color-navy: #0B1530;
+  --color-navy-deep: #070E21;
+  --color-navy-soft: #14224A;
+  --color-electric: #2F6BFF;
+  --color-electric-hover: #1E56E0;
+  --color-electric-soft: #EBF1FF;
+  --color-surface: #FFFFFF;
+  --color-canvas: #F3F6FC;
+  --color-ink: #172033;
+  --color-muted: #667085;
+  --color-line: rgba(47, 107, 255, 0.16);
+  --color-line-neutral: #E2E8F0;
+
+  /* Backwards-compatible theme aliases mapped to the new palette */
+  --color-forest: #0B1530;
+  --color-forest-deep: #070E21;
+  --color-primary: #2F6BFF;
+  --color-emerald-brand: #2F6BFF;
+  --color-mint: #EBF1FF;
+  --color-pale: #F3F6FC;
+  --color-slate-muted: #667085;
+
+  /* Typography */
   --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
   --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
+:root {
+  --pge-navy: #0B1530;
+  --pge-navy-deep: #070E21;
+  --pge-blue: #2F6BFF;
+  --pge-blue-hover: #1E56E0;
+  --pge-blue-soft: #EBF1FF;
+  --pge-white: #FFFFFF;
+  --pge-canvas: #F3F6FC;
+  --pge-glass: rgba(255, 255, 255, 0.80);
+  --pge-glass-strong: rgba(255, 255, 255, 0.90);
+  --pge-border: rgba(47, 107, 255, 0.16);
+  --pge-border-subtle: rgba(11, 21, 48, 0.08);
+  --pge-ink: #172033;
+  --pge-muted: #667085;
+
+  /* Reusable type scale */
+  --pge-text-hero: clamp(2.15rem, 4.4vw, 3.35rem);
+  --pge-text-h2: clamp(1.5rem, 2.6vw, 2.125rem);
+  --pge-text-h3: 1.1875rem;
+  --pge-text-body: 1rem;
+  --pge-text-small: 0.875rem;
+  --pge-text-meta: 0.78rem;
+
+  /* Radii & shadows */
+  --pge-radius-sm: 0.625rem;
+  --pge-radius-md: 0.875rem;
+  --pge-radius-lg: 1.25rem;
+  --pge-shadow-card: 0 1px 2px rgba(11, 21, 48, 0.04), 0 8px 24px -12px rgba(11, 21, 48, 0.10);
+  --pge-shadow-card-hover: 0 16px 36px -14px rgba(11, 21, 48, 0.18);
+  --pge-shadow-glass: 0 20px 50px -20px rgba(11, 21, 48, 0.28);
+
+  /* Motion */
+  --pge-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --pge-duration-fast: 180ms;
+  --pge-duration-base: 260ms;
+}
+
 @layer base {
   html {
     font-family: var(--font-sans);
-    color: var(--color-ink);
-    background-color: var(--color-pale);
+    color: var(--pge-ink);
+    background-color: var(--pge-canvas);
     scroll-behavior: smooth;
     overflow-x: hidden;
   }
@@ -27,11 +79,18 @@
   body {
     overflow-x: hidden;
     min-height: 100vh;
+    background-color: var(--pge-canvas);
+    color: var(--pge-ink);
   }
 
   h1, h2, h3, h4, h5, h6 {
     font-family: var(--font-display);
     text-wrap: balance;
+    letter-spacing: -0.02em;
+  }
+
+  button, a, input, select, textarea {
+    -webkit-tap-highlight-color: transparent;
   }
 }
 
@@ -39,12 +98,124 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Glassmorphism utility */
+.pge-glass {
+  background: var(--pge-glass);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid var(--pge-border);
+}
+
+.pge-glass-strong {
+  background: var(--pge-glass-strong);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid var(--pge-border);
+}
+
+/* Elevated cards (single-level depth) */
+.pge-card {
+  background: var(--pge-white);
+  border: 1px solid var(--pge-border);
+  box-shadow: var(--pge-shadow-card);
+  transition: transform var(--pge-duration-base) var(--pge-ease),
+              box-shadow var(--pge-duration-base) var(--pge-ease),
+              border-color var(--pge-duration-fast) var(--pge-ease);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .pge-card-hover:hover {
+    transform: translateY(-4px);
+    box-shadow: var(--pge-shadow-card-hover);
+    border-color: rgba(47, 107, 255, 0.30);
+  }
+}
+
+/* Calm architectural CSS hero slideshow (5 slides x 6s = 30s total) */
+@keyframes pge-hero-fade {
+  0% {
+    opacity: 0;
+    transform: scale(1.045);
+  }
+  5% {
+    opacity: 1;
+    transform: scale(1.025);
+  }
+  20% {
+    opacity: 1;
+    transform: scale(1.0);
+  }
+  26% {
+    opacity: 0;
+    transform: scale(1.015);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.045);
+  }
+}
+
+.pge-hero-slide {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  opacity: 0;
+  will-change: opacity, transform;
+  animation: pge-hero-fade 30s var(--pge-ease) infinite;
+}
+
+.pge-hero-slide:nth-child(1) { animation-delay: 0s; opacity: 1; }
+.pge-hero-slide:nth-child(2) { animation-delay: 6s; }
+.pge-hero-slide:nth-child(3) { animation-delay: 12s; }
+.pge-hero-slide:nth-child(4) { animation-delay: 18s; }
+.pge-hero-slide:nth-child(5) { animation-delay: 24s; }
+
+/* Subtle shimmer loading skeleton */
+@keyframes pge-shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+.pge-skeleton {
+  background: linear-gradient(90deg, #E8EEF8 25%, #F3F6FC 50%, #E8EEF8 75%);
+  background-size: 200% 100%;
+  animation: pge-shimmer 1.5s ease-in-out infinite;
+}
+
+/* Smooth fade-in for menus and dashboard panels */
+@keyframes pge-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.pge-fade-up {
+  animation: pge-fade-up 240ms var(--pge-ease) both;
+}
+
+/* Reduced motion accessibility */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+  .pge-hero-slide {
+    animation: none !important;
+    opacity: 0 !important;
+    transform: none !important;
+  }
+  .pge-hero-slide:nth-child(1) {
+    opacity: 1 !important;
   }
 }
 
@@ -57,9 +228,23 @@
   background: transparent;
 }
 .pge-scroll::-webkit-scrollbar-thumb {
-  background: rgba(6, 78, 59, 0.22);
+  background: rgba(11, 21, 48, 0.18);
   border-radius: 9999px;
 }
 .pge-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgba(6, 78, 59, 0.4);
+  background: rgba(47, 107, 255, 0.45);
+}
+
+.pge-scroll-dark::-webkit-scrollbar {
+  width: 6px;
+}
+.pge-scroll-dark::-webkit-scrollbar-track {
+  background: transparent;
+}
+.pge-scroll-dark::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.18);
+  border-radius: 9999px;
+}
+.pge-scroll-dark::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.34);
 }

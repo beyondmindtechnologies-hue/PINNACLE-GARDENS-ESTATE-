@@ -171,7 +171,7 @@ export function AdminReportsReviewView({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search report ID, customer, lead, staff..."
-            className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-[#E2E8F0] focus:border-[#047857] focus:outline-none"
+            className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-[#E2E8F0] focus:border-[#2F6BFF] focus:outline-none"
           />
         </div>
         <SelectInput value={staffFilter} onChange={(e) => setStaffFilter(e.target.value)} className="py-2 text-xs">
@@ -222,7 +222,7 @@ export function AdminReportsReviewView({
       <section className="rounded-2xl bg-white border border-[#E2E8F0] overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-sm text-left">
-            <thead className="bg-[#F8FAF9] text-xs text-[#64748B] border-b border-[#E2E8F0]">
+            <thead className="bg-[#F3F6FC] text-xs text-[#64748B] border-b border-[#E2E8F0]">
               <tr>
                 <th className="px-4 py-3 font-semibold">Report ID</th>
                 <th className="px-4 py-3 font-semibold">Staff Member</th>
@@ -243,8 +243,8 @@ export function AdminReportsReviewView({
                 </tr>
               ) : (
                 filtered.map((r) => (
-                  <tr key={r.id} className={`hover:bg-[#F8FAF9] ${r.deletedAt ? 'opacity-70 bg-slate-50/60' : ''}`}>
-                    <td className="px-4 py-3 font-mono text-xs text-[#064E3B] whitespace-nowrap">
+                  <tr key={r.id} className={`hover:bg-[#F3F6FC] ${r.deletedAt ? 'opacity-70 bg-slate-50/60' : ''}`}>
+                    <td className="px-4 py-3 font-mono text-xs text-[#0B1530] whitespace-nowrap">
                       {r.reportRef}
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap">
@@ -253,7 +253,7 @@ export function AdminReportsReviewView({
                     </td>
                     <td className="px-4 py-3">
                       <p className="font-semibold text-[#0F172A] text-xs">{r.customerName}</p>
-                      <p className="font-mono text-[11px] text-[#047857]">{r.leadRef}</p>
+                      <p className="font-mono text-[11px] text-[#2F6BFF]">{r.leadRef}</p>
                     </td>
                     <td className="px-4 py-3 text-xs text-[#334155] max-w-[180px] truncate">
                       {r.interestedProperty}
@@ -272,7 +272,7 @@ export function AdminReportsReviewView({
                       <button
                         type="button"
                         onClick={() => setViewingReport(r)}
-                        className="inline-flex items-center gap-1 text-xs font-semibold text-[#064E3B] hover:underline cursor-pointer"
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-[#0B1530] hover:underline cursor-pointer"
                       >
                         <Eye className="w-3.5 h-3.5" /> View
                       </button>
@@ -282,7 +282,7 @@ export function AdminReportsReviewView({
                             <button
                               type="button"
                               onClick={() => openReviewModal(r, 'confirm')}
-                              className="text-xs font-semibold text-[#047857] hover:underline cursor-pointer"
+                              className="text-xs font-semibold text-[#2F6BFF] hover:underline cursor-pointer"
                             >
                               Confirm
                             </button>
@@ -358,7 +358,7 @@ export function AdminReportsReviewView({
         maxWidth="max-w-md"
       >
         <form onSubmit={executeReview} className="space-y-4">
-          <div className="rounded-xl bg-[#F8FAF9] border border-[#E2E8F0] p-3 text-xs space-y-1">
+          <div className="rounded-xl bg-[#F3F6FC] border border-[#E2E8F0] p-3 text-xs space-y-1">
             <div>
               Staff: <strong>{reviewTarget?.report.staffName}</strong> ({reviewTarget?.report.staffCode})
             </div>
