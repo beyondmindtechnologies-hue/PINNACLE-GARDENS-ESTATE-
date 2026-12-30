@@ -18,7 +18,8 @@ import { useAuth } from '../context/AuthContext.tsx';
 import { useToast } from '../context/ToastContext.tsx';
 import { ApiError, apiRequest } from '../lib/api.ts';
 
-const BACKDROP_IMAGE = '/src/assets/images/prop_detached_duplex_1798451445249.jpg';
+const BACKDROP_IMAGE_JPG = '/src/assets/images/prop_detached_duplex_1798451445249.jpg';
+const BACKDROP_IMAGE_WEBP = '/src/assets/images/prop_detached_duplex_1798451445249.webp';
 const LOCK_DURATION_SEC = 30;
 const LOCK_MESSAGE = 'Too many failed attempts. Please wait 30 seconds before trying again.';
 
@@ -254,13 +255,19 @@ export function LoginPage() {
 
   return (
     <div className="relative min-h-screen flex flex-col justify-between overflow-hidden bg-[#0B1530]">
-      {/* Architectural backdrop */}
-      <img
-        src={BACKDROP_IMAGE}
-        alt="Pinnacle Gardens Estate residence"
-        referrerPolicy="no-referrer"
-        className="absolute inset-0 w-full h-full object-cover opacity-40"
-      />
+      {/* Architectural backdrop (optimized WebP with JPG fallback) */}
+      <picture className="absolute inset-0 block w-full h-full opacity-40" aria-hidden="true">
+        <source srcSet={BACKDROP_IMAGE_WEBP} type="image/webp" />
+        <img
+          src={BACKDROP_IMAGE_JPG}
+          alt="Pinnacle Gardens Estate residence"
+          loading="eager"
+          decoding="sync"
+          fetchPriority="high"
+          referrerPolicy="no-referrer"
+          className="w-full h-full object-cover"
+        />
+      </picture>
       <div
         aria-hidden="true"
         className="absolute inset-0 bg-gradient-to-br from-[#0B1530]/92 via-[#0B1530]/76 to-[#152447]/80"
@@ -287,21 +294,21 @@ export function LoginPage() {
             <BrandLogo />
             {user?.mustChangePassword ? (
               <>
-                <h1 className="mt-5 text-2xl font-extrabold text-[#0B1530]">Set New Password</h1>
+                <h1 className="mt-5 pge-type-page text-[#0B1530]">Set New Password</h1>
                 <p className="mt-1.5 text-sm text-[#667085]">
                   Choose a permanent password to replace your temporary credentials.
                 </p>
               </>
             ) : needsInitialCeoSetup ? (
               <>
-                <h1 className="mt-5 text-2xl font-extrabold text-[#0B1530]">Claim CEO Account</h1>
+                <h1 className="mt-5 pge-type-page text-[#0B1530]">Claim CEO Account</h1>
                 <p className="mt-1.5 text-sm text-[#667085]">
                   Create the primary administrator account once. Public sign-up locks permanently afterwards.
                 </p>
               </>
             ) : (
               <>
-                <h1 className="mt-5 text-2xl font-extrabold text-[#0B1530]">
+                <h1 className="mt-5 pge-type-page text-[#0B1530]">
                   {mode === 'ceo' ? 'Admin Login' : 'Staff Portal Login'}
                 </h1>
                 <p className="mt-1 text-sm text-[#667085]">
@@ -482,7 +489,7 @@ export function LoginPage() {
                   </div>
                   <div>
                     <div className="flex items-center justify-between mb-1.5">
-                      <label className="block text-xs font-semibold text-[#344054]">
+                      <label className="block text-sm font-medium text-[#344054]">
                         Password <span className="text-red-600">*</span>
                       </label>
                       <button
@@ -493,7 +500,7 @@ export function LoginPage() {
                           setForgotResult('');
                           setForgotOpen(true);
                         }}
-                        className="text-xs font-semibold text-[#2F6BFF] hover:underline cursor-pointer"
+                        className="text-[13px] font-medium text-[#2F6BFF] hover:underline cursor-pointer"
                       >
                         Forgot Password?
                       </button>
@@ -545,7 +552,7 @@ export function LoginPage() {
                   </div>
                   <div>
                     <div className="flex items-center justify-between mb-1.5">
-                      <label className="block text-xs font-semibold text-[#344054]">
+                      <label className="block text-sm font-medium text-[#344054]">
                         Password <span className="text-red-600">*</span>
                       </label>
                       <button
@@ -556,7 +563,7 @@ export function LoginPage() {
                           setForgotResult('');
                           setForgotOpen(true);
                         }}
-                        className="text-xs font-semibold text-[#2F6BFF] hover:underline cursor-pointer"
+                        className="text-[13px] font-medium text-[#2F6BFF] hover:underline cursor-pointer"
                       >
                         Forgot Password?
                       </button>
@@ -593,7 +600,7 @@ export function LoginPage() {
                 </form>
               )}
 
-              <p className="mt-5 text-[11px] text-[#667085] text-center leading-relaxed">
+              <p className="mt-5 pge-type-meta text-[#667085] text-center">
                 Administrative access only. After 5 consecutive failed attempts, login locks temporarily for 30 seconds.
               </p>
             </>
@@ -601,7 +608,7 @@ export function LoginPage() {
         </div>
       </main>
 
-      <footer className="relative z-10 pb-5 text-center text-[11px] text-white/60">
+      <footer className="relative z-10 pb-5 text-center pge-type-meta text-white/65">
         © {new Date().getFullYear()} Pinnacle Gardens Estate · Ikeja, Lagos
       </footer>
 

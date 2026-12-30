@@ -417,9 +417,9 @@ export function AdminPropertiesView({ data, onRefresh }: { data: WorkspacePayloa
                     }`}
                   >
                     <div className="relative aspect-[4/3] bg-slate-100">
-                      <SafeImage src={url} alt={`Property image ${idx + 1}`} className="w-full h-full object-cover" />
+                      <SafeImage src={url} alt={`Property image ${idx + 1}`} variant="thumb" loading="lazy" className="w-full h-full object-cover" />
                       {idx === 0 && (
-                        <span className="absolute top-1.5 left-1.5 px-2 py-0.5 rounded bg-[#0B1530] text-white text-[10px] font-semibold">
+                        <span className="absolute top-1.5 left-1.5 px-2 py-0.5 rounded bg-[#0B1530] text-white text-xs font-medium">
                           Cover
                         </span>
                       )}
@@ -670,7 +670,7 @@ export function AdminPaymentsView({ data, onRefresh }: { data: WorkspacePayload;
       </div>
 
       <section className="rounded-2xl bg-white border border-[#E2E8F0] p-5 space-y-3">
-        <h3 className="text-base font-bold text-[#0F172A]">Officially Approved Payment Plans</h3>
+        <h3 className="text-[18px] font-semibold text-[#0F172A]">Officially Approved Payment Plans</h3>
         <div className="grid md:grid-cols-2 gap-3">
           {data.paymentPlans.map((plan) => (
             <div key={plan.id} className="rounded-xl border border-[#E2E8F0] p-4 flex items-center justify-between gap-3">
@@ -720,7 +720,7 @@ export function AdminInvestmentsView({ data, onRefresh }: { data: WorkspacePaylo
   return (
     <div className="space-y-6">
       <section className="space-y-3">
-        <h2 className="text-base font-bold text-[#0F172A]">Configured Investment Planning Models</h2>
+        <h2 className="text-[18px] font-semibold text-[#0F172A]">Configured Investment Planning Models</h2>
         <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
           {data.investments.map((inv) => (
             <div key={inv.id} className="rounded-2xl bg-white border border-[#E2E8F0] p-5 flex flex-col justify-between">
@@ -743,7 +743,7 @@ export function AdminInvestmentsView({ data, onRefresh }: { data: WorkspacePaylo
       </section>
 
       <section className="rounded-2xl bg-white border border-[#E2E8F0] p-5">
-        <h2 className="text-base font-bold text-[#0F172A] mb-3">Investment Enquiries</h2>
+        <h2 className="text-[18px] font-semibold text-[#0F172A] mb-3">Investment Enquiries</h2>
         {data.investmentEnquiries.length === 0 ? (
           <EmptyState title="No investment enquiries yet" description="Enquiries submitted on /investment automatically appear here and in the CRM." />
         ) : (
@@ -769,7 +769,7 @@ export function AdminInvestmentsView({ data, onRefresh }: { data: WorkspacePaylo
       </section>
 
       <section className="rounded-2xl bg-white border border-[#E2E8F0] p-5">
-        <h2 className="text-base font-bold text-[#0F172A] mb-3">Consultation Bookings</h2>
+        <h2 className="text-[18px] font-semibold text-[#0F172A] mb-3">Consultation Bookings</h2>
         {data.consultations.length === 0 ? (
           <EmptyState title="No consultation bookings yet" description="Requests from /consultation appear here for review." />
         ) : (

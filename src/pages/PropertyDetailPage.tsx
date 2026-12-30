@@ -5,6 +5,7 @@ import { CustomerLayout } from '../components/PortalLayout.tsx';
 import { Button, FieldLabel, SafeImage, StatusText, TextAreaInput, TextInput } from '../components/ui.tsx';
 import { PurchaseEnquiryWizard, RentalEnquiryForm } from '../components/EnquiryWizard.tsx';
 import { apiRequest } from '../lib/api.ts';
+import { fetchPublicConfig } from '../lib/publicConfigCache.ts';
 import { useToast } from '../context/ToastContext.tsx';
 import { getTodayIso } from '../shared/formOptions.ts';
 import { formatNaira, type PropertyRecord, type PublicConfigResponse } from '../shared/types.ts';
@@ -33,7 +34,7 @@ export function PropertyDetailPage() {
     setLoading(true);
     Promise.all([
       apiRequest<{ property: PropertyRecord }>(`/api/public/properties/${id}`),
-      apiRequest<PublicConfigResponse>('/api/public/config'),
+      fetchPublicConfig(),
     ])
       .then(([pRes, cRes]) => {
         setProperty(pRes.property);
@@ -98,6 +99,8 @@ export function PropertyDetailPage() {
                   <SafeImage
                     src={property.images[activeImg] || property.images[0]}
                     alt={property.title}
+                    loading="eager"
+                    fetchPriority="high"
                     className="w-full h-full object-cover"
                   />
                 </div>
@@ -112,7 +115,13 @@ export function PropertyDetailPage() {
                           activeImg === i ? 'border-[#2F6BFF]' : 'border-transparent opacity-75 hover:opacity-100'
                         }`}
                       >
-                        <SafeImage src={img} alt={`${property.title} view ${i + 1}`} className="w-full h-full object-cover" />
+                        <SafeImage
+                          src={img}
+                          alt={`${property.title} view ${i + 1}`}
+                          variant="thumb"
+                          loading="lazy"
+                          className="w-full h-full object-cover"
+                        />
                       </button>
                     ))}
                   </div>
@@ -129,12 +138,12 @@ export function PropertyDetailPage() {
                     <span>{property.phase}</span>
                     <StatusText status={property.availability} />
                   </div>
-                  <h1 className="text-2xl sm:text-3xl font-extrabold text-[#0B1530]">{property.title}</h1>
+                  <h1 className="pge-type-page text-[#0B1530]">{property.title}</h1>
                   <p className="mt-2 flex items-center gap-1.5 text-sm text-[#667085]">
                     <MapPin className="w-4 h-4 text-[#2F6BFF]" />
                     {property.location}
                   </p>
-                  <p className="mt-4 text-3xl font-extrabold text-[#0B1530] tabular-nums">
+                  <p className="mt-4 text-2xl sm:text-3xl font-bold text-[#0B1530] tabular-nums">
                     {formatNaira(property.price)}
                     {property.pricePeriod === 'per year' && <span className="text-sm font-medium text-[#667085]"> / year</span>}
                   </p>
@@ -169,12 +178,12 @@ export function PropertyDetailPage() {
                 </div>
 
                 <div>
-                  <h2 className="text-base font-bold text-[#0B1530] mb-2">Overview</h2>
-                  <p className="text-sm text-[#475467] leading-relaxed">{property.description}</p>
+                  <h2 className="pge-type-card text-[#0B1530] mb-2">Overview</h2>
+                  <p className="pge-type-body text-[#475467]">{property.description}</p>
                 </div>
 
                 <div>
-                  <h2 className="text-base font-bold text-[#0B1530] mb-3">Key Features</h2>
+                  <h2 className="pge-type-card text-[#0B1530] mb-3">Key Features</h2>
                   <div className="grid sm:grid-cols-2 gap-2.5">
                     {property.features.map((f) => (
                       <div key={f} className="flex items-center gap-2 text-sm text-[#344054]">

@@ -326,7 +326,7 @@ export function AdminStaffView({ data, onRefresh }: { data: WorkspacePayload; on
       <section className="rounded-2xl bg-white border border-[#E2E8F0] p-5 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 className="text-base font-bold text-[#0F172A]">Staff Spotter · Performance &amp; Accountability</h2>
+            <h2 className="text-[18px] font-semibold text-[#0F172A]">Staff Spotter · Performance &amp; Accountability</h2>
             <p className="text-xs text-[#64748B]">
               Combines verified in-app events with staff-submitted reports. Manually recorded interactions are explicitly labelled.
             </p>
@@ -655,7 +655,7 @@ export function AdminReportsView({ data }: { data: WorkspacePayload }) {
       </div>
 
       <section className="rounded-2xl bg-white border border-[#E2E8F0] p-5">
-        <h2 className="text-base font-bold text-[#0F172A] mb-3">Phase Summary Breakdown</h2>
+        <h2 className="text-[18px] font-semibold text-[#0F172A] mb-3">Phase Summary Breakdown</h2>
         <div className="grid md:grid-cols-3 gap-4">
           {(['Phase 1', 'Phase 2', 'Phase 3'] as const).map((phase) => {
             const props = data.properties.filter((p) => p.phase === phase).length;
@@ -735,7 +735,7 @@ export function AdminSettingsView({ data, onRefresh }: { data: WorkspacePayload;
     <div className="space-y-6">
       {/* General Settings */}
       <form onSubmit={saveSettings} className="rounded-2xl bg-white border border-[#E2E8F0] p-6 space-y-4">
-        <h2 className="text-base font-bold text-[#0F172A]">Estate &amp; Consultation Settings</h2>
+        <h2 className="text-[18px] font-semibold text-[#0F172A]">Estate &amp; Consultation Settings</h2>
         <div className="grid sm:grid-cols-2 gap-4">
           <div><FieldLabel>Business Name</FieldLabel><TextInput value={settings.businessName} onChange={(e) => setSettings({ ...settings, businessName: e.target.value })} /></div>
           <div><FieldLabel>Contact Phone</FieldLabel><TextInput value={settings.contactPhone} onChange={(e) => setSettings({ ...settings, contactPhone: e.target.value })} /></div>
@@ -761,7 +761,7 @@ export function AdminSettingsView({ data, onRefresh }: { data: WorkspacePayload;
       <section className="rounded-2xl bg-white border border-[#E2E8F0] p-6 space-y-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 className="text-base font-bold text-[#0F172A] flex items-center gap-2">
+            <h2 className="text-[18px] font-semibold text-[#0F172A] flex items-center gap-2">
               <FileSpreadsheet className="w-4 h-4 text-[#2F6BFF]" />
               Google Sheets Integration
             </h2>
@@ -822,7 +822,7 @@ export function AdminSettingsView({ data, onRefresh }: { data: WorkspacePayload;
 
       {/* Immutable Audit Log */}
       <section className="rounded-2xl bg-white border border-[#E2E8F0] p-6">
-        <h2 className="text-base font-bold text-[#0F172A] mb-3">Audit Events</h2>
+        <h2 className="text-[18px] font-semibold text-[#0F172A] mb-3">Audit Events</h2>
         {data.auditEvents.length === 0 ? (
           <EmptyState title="No audit events yet" description="Sensitive executive actions are logged here automatically." />
         ) : (
@@ -992,7 +992,7 @@ function SupabaseStatusCard() {
     <section className="rounded-2xl bg-white border border-[#E2E8F0] p-6 space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-base font-bold text-[#0F172A] flex items-center gap-2">
+          <h2 className="text-[18px] font-semibold text-[#0F172A] flex items-center gap-2">
             <Database className="w-4 h-4 text-[#2F6BFF]" />
             Supabase Database &amp; Storage
           </h2>

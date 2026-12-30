@@ -466,7 +466,7 @@ export function StaffPortal() {
                   </div>
                   <div className="min-w-0">
                     <p className="text-xs text-[#93C5FD] font-semibold">Welcome back</p>
-                    <h2 className="text-xl sm:text-2xl font-bold truncate">{user?.fullName}</h2>
+                    <h2 className="pge-type-page text-white truncate">{user?.fullName}</h2>
                     <p className="text-xs text-[#EBF1FF]/85 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
                       <span className="font-mono">{user?.staffId || 'STAFF'}</span>
                       <span>·</span>
@@ -568,7 +568,7 @@ export function StaffPortal() {
               <div className="grid lg:grid-cols-2 gap-6">
                 <section className="rounded-2xl bg-white border border-[#E2E8F0] p-5">
                   <div className="flex items-center justify-between mb-4">
-                    <h2 className="text-base font-bold text-[#0F172A]">My Recent Leads</h2>
+                    <h2 className="text-[18px] font-semibold text-[#0F172A]">My Recent Leads</h2>
                     <button
                       type="button"
                       onClick={() => setSection('leads')}
@@ -610,7 +610,7 @@ export function StaffPortal() {
 
                 <section className="rounded-2xl bg-white border border-[#E2E8F0] p-5">
                   <div className="flex items-center justify-between mb-4">
-                    <h2 className="text-base font-bold text-[#0F172A]">Recent Follow-up Reports</h2>
+                    <h2 className="text-[18px] font-semibold text-[#0F172A]">Recent Follow-up Reports</h2>
                     <button
                       type="button"
                       onClick={() => setSection('follow-up-reports')}
@@ -656,7 +656,7 @@ export function StaffPortal() {
             <section className="rounded-2xl bg-white border border-[#E2E8F0] overflow-hidden">
               <div className="px-5 py-4 border-b border-[#E2E8F0] flex items-center justify-between gap-3 flex-wrap">
                 <div>
-                  <h2 className="text-base font-bold text-[#0F172A]">
+                  <h2 className="text-[18px] font-semibold text-[#0F172A]">
                     {section === 'enquiries' ? 'Assigned Property Enquiries' : 'My Leads'}
                   </h2>
                   <p className="text-xs text-[#64748B]">
@@ -738,7 +738,7 @@ export function StaffPortal() {
             <section className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-base font-bold text-[#0F172A]">My CRM Pipeline</h2>
+                  <h2 className="text-[18px] font-semibold text-[#0F172A]">My CRM Pipeline</h2>
                   <p className="text-xs text-[#64748B]">Track assigned prospects across every stage.</p>
                 </div>
                 <SelectInput
@@ -793,7 +793,7 @@ export function StaffPortal() {
             <section className="rounded-2xl bg-white border border-[#E2E8F0] overflow-hidden">
               <div className="px-5 py-4 border-b border-[#E2E8F0] flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-base font-bold text-[#0F172A]">
+                  <h2 className="text-[18px] font-semibold text-[#0F172A]">
                     {section === 'additional-reports' ? 'Additional Follow-up Reports' : 'Follow-up Reports'}
                   </h2>
                   <p className="text-xs text-[#64748B]">
@@ -1015,7 +1015,7 @@ export function StaffPortal() {
           {section === 'customers' && (
             <section className="rounded-2xl bg-white border border-[#E2E8F0] overflow-hidden">
               <div className="px-5 py-4 border-b border-[#E2E8F0]">
-                <h2 className="text-base font-bold text-[#0F172A]">My Customers</h2>
+                <h2 className="text-[18px] font-semibold text-[#0F172A]">My Customers</h2>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-sm text-left">
@@ -1055,7 +1055,7 @@ export function StaffPortal() {
           {section === 'tasks' && (
             <div className="grid lg:grid-cols-12 gap-6">
               <div className="lg:col-span-4 rounded-2xl bg-white border border-[#E2E8F0] p-5">
-                <h2 className="text-base font-bold text-[#0F172A] mb-4">Schedule Follow-up</h2>
+                <h2 className="text-[18px] font-semibold text-[#0F172A] mb-4">Schedule Follow-up</h2>
                 <form onSubmit={handleAddTask} className="space-y-3">
                   <div>
                     <FieldLabel required>Task Title</FieldLabel>
@@ -1082,7 +1082,7 @@ export function StaffPortal() {
                 </form>
               </div>
               <div className="lg:col-span-8 rounded-2xl bg-white border border-[#E2E8F0] p-5 space-y-2.5">
-                <h2 className="text-base font-bold text-[#0F172A] mb-3">All My Tasks</h2>
+                <h2 className="text-[18px] font-semibold text-[#0F172A] mb-3">All My Tasks</h2>
                 {(data?.tasks || []).length === 0 ? (
                   <EmptyState
                     title="No tasks scheduled"
@@ -1122,7 +1122,7 @@ export function StaffPortal() {
           {section === 'inspections' && (
             <section className="rounded-2xl bg-white border border-[#E2E8F0] overflow-hidden">
               <div className="px-5 py-4 border-b border-[#E2E8F0]">
-                <h2 className="text-base font-bold text-[#0F172A]">Assigned Inspections</h2>
+                <h2 className="text-[18px] font-semibold text-[#0F172A]">Assigned Inspections</h2>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-sm text-left">
@@ -1170,7 +1170,7 @@ export function StaffPortal() {
             <section className="rounded-2xl bg-white border border-[#E2E8F0] overflow-hidden">
               <div className="px-5 py-4 border-b border-[#E2E8F0] flex items-center justify-between">
                 <div>
-                  <h2 className="text-base font-bold text-[#0F172A]">Payments Recorded</h2>
+                  <h2 className="text-[18px] font-semibold text-[#0F172A]">Payments Recorded</h2>
                   <p className="text-xs text-[#64748B]">
                     Recorded entries stay Unverified until reviewed by the CEO.
                   </p>
@@ -1220,7 +1220,7 @@ export function StaffPortal() {
 
           {section === 'activity' && (
             <section className="rounded-2xl bg-white border border-[#E2E8F0] p-5 space-y-3">
-              <h2 className="text-base font-bold text-[#0F172A]">Activity History</h2>
+              <h2 className="text-[18px] font-semibold text-[#0F172A]">Activity History</h2>
               <p className="text-xs text-[#64748B]">
                 Manually logged entries are clearly tagged separately from system-generated events.
               </p>
@@ -1248,7 +1248,7 @@ export function StaffPortal() {
           {section === 'notifications' && (
             <section className="rounded-2xl bg-white border border-[#E2E8F0] p-5 space-y-3">
               <div>
-                <h2 className="text-base font-bold text-[#0F172A]">Notifications</h2>
+                <h2 className="text-[18px] font-semibold text-[#0F172A]">Notifications</h2>
                 <p className="text-xs text-[#64748B]">
                   Updates on lead assignments, inspections, and CEO review decisions for your reports.
                 </p>

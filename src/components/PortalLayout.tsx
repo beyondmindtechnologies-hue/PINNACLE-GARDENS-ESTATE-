@@ -58,7 +58,7 @@ export function CustomerLayout({
             <Link
               to="/staff/login"
               title="Administrative Use Only"
-              className="hidden sm:inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0B1530] text-white text-xs font-semibold hover:bg-[#152447] transition-colors whitespace-nowrap shrink-0 shadow-[0_6px_18px_-10px_rgba(11,21,48,0.65)]"
+              className="hidden sm:inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0B1530] text-white text-sm font-semibold hover:bg-[#152447] transition-colors whitespace-nowrap shrink-0 shadow-[0_6px_18px_-10px_rgba(11,21,48,0.65)]"
             >
               <Lock className="w-3.5 h-3.5 text-[#93C5FD]" />
               Admin Login
@@ -251,7 +251,7 @@ export function DashboardShell({
               </span>
               {typeof item.badge === 'number' && item.badge > 0 && (
                 <span
-                  className={`px-2 py-0.5 rounded-md text-[11px] font-bold tabular-nums ${
+                  className={`px-2 py-0.5 rounded-md text-xs font-semibold tabular-nums ${
                     active ? 'bg-white text-[#2F6BFF]' : 'bg-[#2F6BFF] text-white'
                   }`}
                 >
@@ -315,8 +315,8 @@ export function DashboardShell({
               <Menu className="w-5 h-5" />
             </button>
             <div className="min-w-0">
-              <h1 className="text-base sm:text-lg font-bold text-[#0B1530] truncate">{title}</h1>
-              {subtitle && <p className="text-xs text-[#667085] truncate hidden sm:block">{subtitle}</p>}
+              <h1 className="text-xl sm:text-[26px] font-semibold text-[#0B1530] leading-tight truncate">{title}</h1>
+              {subtitle && <p className="text-xs sm:text-[13px] text-[#667085] truncate hidden sm:block">{subtitle}</p>}
             </div>
           </div>
           <div className="flex items-center gap-2.5 shrink-0">{headerActions}</div>

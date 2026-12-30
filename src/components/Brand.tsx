@@ -63,7 +63,7 @@ export function BrandLogo({
           Pinnacle Gardens
         </span>
         <span
-          className={`text-[9.5px] font-semibold tracking-[0.18em] uppercase mt-0.5 ${
+          className={`text-[11px] font-medium tracking-[0.14em] uppercase mt-0.5 ${
             light ? 'text-[#93C5FD]' : 'text-[#2F6BFF]'
           }`}
         >

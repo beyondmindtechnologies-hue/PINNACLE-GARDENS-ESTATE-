@@ -3,10 +3,12 @@ import { CheckCircle2, Info, TrendingUp } from 'lucide-react';
 import { CustomerLayout } from '../components/PortalLayout.tsx';
 import { Button, FieldLabel, SelectInput, StatusText, TextAreaInput, TextInput } from '../components/ui.tsx';
 import { apiRequest } from '../lib/api.ts';
+import { fetchPublicConfig } from '../lib/publicConfigCache.ts';
 import { useToast } from '../context/ToastContext.tsx';
 import { formatNaira, type InvestmentPlanRecord, type PublicConfigResponse } from '../shared/types.ts';
 
-const HERO_IMG = '/src/assets/images/prop_executive_interior_1798451447188.jpg';
+const HERO_IMG_JPG = '/src/assets/images/prop_executive_interior_1798451447188.jpg';
+const HERO_IMG_WEBP = '/src/assets/images/prop_executive_interior_1798451447188.webp';
 
 export function InvestmentPage() {
   const { notify } = useToast();
@@ -28,7 +30,7 @@ export function InvestmentPage() {
   const [enquiryRef, setEnquiryRef] = useState<string | null>(null);
 
   useEffect(() => {
-    apiRequest<PublicConfigResponse>('/api/public/config')
+    fetchPublicConfig()
       .then((res) => {
         setConfig(res);
         if (res.investments.length > 0) {
@@ -111,7 +113,18 @@ export function InvestmentPage() {
     <CustomerLayout whatsappNumber={config?.settings.whatsappNumber}>
       {/* Hero */}
       <section className="relative bg-[#0B1530] text-white overflow-hidden">
-        <img src={HERO_IMG} alt="Pinnacle Gardens Estate interior" referrerPolicy="no-referrer" className="absolute inset-0 w-full h-full object-cover opacity-28" />
+        <picture className="absolute inset-0 block w-full h-full opacity-28" aria-hidden="true">
+          <source srcSet={HERO_IMG_WEBP} type="image/webp" />
+          <img
+            src={HERO_IMG_JPG}
+            alt="Pinnacle Gardens Estate interior"
+            loading="eager"
+            decoding="sync"
+            fetchPriority="high"
+            referrerPolicy="no-referrer"
+            className="w-full h-full object-cover"
+          />
+        </picture>
         <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-r from-[#0B1530]/94 via-[#0B1530]/82 to-[#0B1530]/50" />
         <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-16 grid lg:grid-cols-12 gap-8 items-center">
           <div className="lg:col-span-6">
@@ -119,10 +132,10 @@ export function InvestmentPage() {
               <TrendingUp className="w-4 h-4" />
               Investment Opportunities
             </p>
-            <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight leading-tight">
+            <h1 className="pge-type-page text-white">
               Plan Smart. Invest With Confidence.
             </h1>
-            <p className="mt-4 text-sm sm:text-base text-[#E2E8F0] leading-relaxed max-w-lg">
+            <p className="mt-4 pge-type-body text-[#E2E8F0] max-w-lg">
               Explore structured planning scenarios across land appreciation and off-plan real estate in Ikeja, Lagos, then submit your requirements directly to our advisory desk.
             </p>
           </div>
@@ -201,7 +214,7 @@ export function InvestmentPage() {
               </div>
             </div>
 
-            <p className="mt-4 flex items-start gap-2 text-[11px] text-[#667085] leading-relaxed">
+            <p className="mt-4 flex items-start gap-2 pge-type-meta text-[#667085]">
               <Info className="w-4 h-4 shrink-0 text-[#2F6BFF] mt-0.5" />
               <span>All investment figures are illustrative planning estimates subject to official company terms. Returns are not guaranteed.</span>
             </p>
@@ -212,8 +225,8 @@ export function InvestmentPage() {
       {/* Plans + Enquiry Form */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 grid lg:grid-cols-12 gap-8">
         <div className="lg:col-span-6 space-y-5">
-          <h2 className="text-2xl font-bold text-[#0B1530]">Available Investment Options</h2>
-          <p className="text-sm text-[#667085]">
+          <h2 className="pge-type-section text-[#0B1530]">Available Investment Options</h2>
+          <p className="pge-type-body text-[#667085]">
             Explore structured real estate investment tracks managed by Pinnacle Gardens Estate. Final terms are confirmed directly with our advisory team.
           </p>
           {(config?.investments || []).map((inv) => (
@@ -241,8 +254,8 @@ export function InvestmentPage() {
 
         <div className="lg:col-span-6">
           <div className="pge-card p-6 sm:p-8">
-            <h2 className="text-xl font-bold text-[#0B1530]">Submit Investment Enquiry</h2>
-            <p className="mt-1 text-sm text-[#667085]">
+            <h2 className="pge-type-section text-[#0B1530]">Submit Investment Enquiry</h2>
+            <p className="mt-1 pge-type-body text-[#667085]">
               Submit your investment goals and our advisory desk will follow up with available allocations.
             </p>
 

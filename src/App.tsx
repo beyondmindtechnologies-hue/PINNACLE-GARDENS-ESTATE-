@@ -3,20 +3,50 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { MotionConfig } from 'framer-motion';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext.tsx';
 import { ToastProvider } from './context/ToastContext.tsx';
 import { WelcomePage } from './pages/WelcomePage.tsx';
-import { PropertiesPage } from './pages/PropertiesPage.tsx';
-import { PropertyDetailPage } from './pages/PropertyDetailPage.tsx';
-import { InvestmentPage } from './pages/InvestmentPage.tsx';
-import { ConsultationPage } from './pages/ConsultationPage.tsx';
-import { AboutPage, ContactPage } from './pages/AboutAndContactPages.tsx';
-import { LoginPage } from './pages/LoginPage.tsx';
-import { StaffPortal } from './pages/StaffPortal.tsx';
-import { AdminPortal } from './pages/AdminPortal.tsx';
+
+// Route-level code splitting so dashboard/chart bundles never slow the initial cover page
+const PropertiesPage = lazy(() =>
+  import('./pages/PropertiesPage.tsx').then((m) => ({ default: m.PropertiesPage }))
+);
+const PropertyDetailPage = lazy(() =>
+  import('./pages/PropertyDetailPage.tsx').then((m) => ({ default: m.PropertyDetailPage }))
+);
+const InvestmentPage = lazy(() =>
+  import('./pages/InvestmentPage.tsx').then((m) => ({ default: m.InvestmentPage }))
+);
+const ConsultationPage = lazy(() =>
+  import('./pages/ConsultationPage.tsx').then((m) => ({ default: m.ConsultationPage }))
+);
+const AboutPage = lazy(() =>
+  import('./pages/AboutAndContactPages.tsx').then((m) => ({ default: m.AboutPage }))
+);
+const ContactPage = lazy(() =>
+  import('./pages/AboutAndContactPages.tsx').then((m) => ({ default: m.ContactPage }))
+);
+const LoginPage = lazy(() =>
+  import('./pages/LoginPage.tsx').then((m) => ({ default: m.LoginPage }))
+);
+const StaffPortal = lazy(() =>
+  import('./pages/StaffPortal.tsx').then((m) => ({ default: m.StaffPortal }))
+);
+const AdminPortal = lazy(() =>
+  import('./pages/AdminPortal.tsx').then((m) => ({ default: m.AdminPortal }))
+);
+
+function RouteLoadingFallback() {
+  return (
+    <div className="min-h-screen flex flex-col items-center justify-center gap-4 bg-[#F3F6FC] text-[#0B1530]">
+      <div className="w-9 h-9 rounded-full border-2 border-[#2F6BFF]/20 border-t-[#2F6BFF] animate-spin" />
+      <p className="text-sm font-medium text-[#475467]">Loading...</p>
+    </div>
+  );
+}
 
 function ProtectedRoute({
   allowedRoles,
@@ -50,44 +80,46 @@ export default function App() {
       <ToastProvider>
         <AuthProvider>
           <BrowserRouter>
-            <Routes>
-              {/* Portal 1: Standalone Welcome / Cover Page */}
-              <Route path="/" element={<WelcomePage />} />
+            <Suspense fallback={<RouteLoadingFallback />}>
+              <Routes>
+                {/* Portal 1: Standalone Welcome / Cover Page (eager for instant paint) */}
+                <Route path="/" element={<WelcomePage />} />
 
-              {/* Portal 2: Public Customer Portal (No login required) */}
-              <Route path="/properties" element={<PropertiesPage />} />
-              <Route path="/properties/:id" element={<PropertyDetailPage />} />
-              <Route path="/investment" element={<InvestmentPage />} />
-              <Route path="/consultation" element={<ConsultationPage />} />
-              <Route path="/about" element={<AboutPage />} />
-              <Route path="/contact" element={<ContactPage />} />
+                {/* Portal 2: Public Customer Portal (No login required) */}
+                <Route path="/properties" element={<PropertiesPage />} />
+                <Route path="/properties/:id" element={<PropertyDetailPage />} />
+                <Route path="/investment" element={<InvestmentPage />} />
+                <Route path="/consultation" element={<ConsultationPage />} />
+                <Route path="/about" element={<AboutPage />} />
+                <Route path="/contact" element={<ContactPage />} />
 
-              {/* Shared Authentication Screen */}
-              <Route path="/staff/login" element={<LoginPage />} />
+                {/* Shared Authentication Screen */}
+                <Route path="/staff/login" element={<LoginPage />} />
 
-              {/* Portal 3a: Staff Workspace (Protected) */}
-              <Route
-                path="/staff/dashboard"
-                element={
-                  <ProtectedRoute allowedRoles={['staff', 'ceo']}>
-                    <StaffPortal />
-                  </ProtectedRoute>
-                }
-              />
+                {/* Portal 3a: Staff Workspace (Protected) */}
+                <Route
+                  path="/staff/dashboard"
+                  element={
+                    <ProtectedRoute allowedRoles={['staff', 'ceo']}>
+                      <StaffPortal />
+                    </ProtectedRoute>
+                  }
+                />
 
-              {/* Portal 3b: CEO / Administrator Portal (CEO Role Strictly Required) */}
-              <Route
-                path="/admin/*"
-                element={
-                  <ProtectedRoute allowedRoles={['ceo']}>
-                    <AdminPortal />
-                  </ProtectedRoute>
-                }
-              />
+                {/* Portal 3b: CEO / Administrator Portal (CEO Role Strictly Required) */}
+                <Route
+                  path="/admin/*"
+                  element={
+                    <ProtectedRoute allowedRoles={['ceo']}>
+                      <AdminPortal />
+                    </ProtectedRoute>
+                  }
+                />
 
-              {/* Fallback */}
-              <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
+                {/* Fallback */}
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Routes>
+            </Suspense>
           </BrowserRouter>
         </AuthProvider>
       </ToastProvider>

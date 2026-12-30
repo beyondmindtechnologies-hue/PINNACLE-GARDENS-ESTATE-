@@ -13,14 +13,17 @@ import {
 const COVER_SLIDES = [
   {
     src: '/src/assets/images/prop_detached_duplex_1798451445249.jpg',
+    webp: '/src/assets/images/prop_detached_duplex_1798451445249.webp',
     alt: 'Modern luxury detached duplex at Pinnacle Gardens Estate, Ikeja',
   },
   {
     src: '/src/assets/images/hero_estate_welcome_1798451445167.jpg',
+    webp: '/src/assets/images/hero_estate_welcome_1798451445167.webp',
     alt: 'Landscaped residential boulevard inside Pinnacle Gardens Estate',
   },
   {
     src: '/src/assets/images/prop_semi_duplex_1798451446572.jpg',
+    webp: '/src/assets/images/prop_semi_duplex_1798451446572.webp',
     alt: 'Contemporary family residences in Ikeja, Lagos',
   },
 ];
@@ -44,26 +47,32 @@ export function WelcomePage() {
 
     const timer = window.setInterval(() => {
       setActiveSlide((prev) => (prev + 1) % COVER_SLIDES.length);
-    }, 6000);
+    }, 9000);
     return () => window.clearInterval(timer);
   }, []);
 
   return (
     <div className="relative min-h-[100dvh] w-full overflow-hidden flex flex-col justify-between bg-[#060E24] text-white">
-      {/* Rotating architectural backdrop (smooth CSS opacity + subtle zoom) */}
+      {/* Rotating architectural backdrop (calm 9s duration, smooth 2s opacity + subtle zoom) */}
       <div className="absolute inset-0 overflow-hidden" aria-hidden="true">
         {COVER_SLIDES.map((slide, idx) => {
           const isActive = idx === activeSlide;
+          const isFirst = idx === 0;
           return (
-            <img
-              key={slide.src}
-              src={slide.src}
-              alt={slide.alt}
-              referrerPolicy="no-referrer"
-              className={`absolute inset-0 w-full h-full object-cover object-center transition-all duration-[1400ms] ease-out ${
-                isActive ? 'opacity-100 scale-100' : 'opacity-0 scale-105'
-              }`}
-            />
+            <picture key={slide.src} className="absolute inset-0 block w-full h-full">
+              <source srcSet={slide.webp} type="image/webp" />
+              <img
+                src={slide.src}
+                alt={slide.alt}
+                loading={isFirst ? 'eager' : 'lazy'}
+                decoding={isFirst ? 'sync' : 'async'}
+                fetchPriority={isFirst ? 'high' : 'low'}
+                referrerPolicy="no-referrer"
+                className={`absolute inset-0 w-full h-full object-cover object-center transition-all duration-[2000ms] ease-in-out motion-reduce:transition-none motion-reduce:scale-100 ${
+                  isActive ? 'opacity-100 scale-100' : 'opacity-0 scale-[1.035]'
+                }`}
+              />
+            </picture>
           );
         })}
 
@@ -90,7 +99,7 @@ export function WelcomePage() {
                 x="4"
                 y="34"
                 fill="#FFFFFF"
-                fontFamily="Plus Jakarta Sans, sans-serif"
+                fontFamily="Inter, system-ui, sans-serif"
                 fontWeight="800"
                 fontSize="36"
                 letterSpacing="-1.5"
@@ -107,10 +116,10 @@ export function WelcomePage() {
           </div>
           <span className="h-9 sm:h-10 w-px bg-white/30 shrink-0" aria-hidden="true" />
           <div className="leading-tight min-w-0">
-            <p className="font-[var(--font-display)] text-sm sm:text-lg font-bold tracking-tight text-white truncate">
+            <p className="text-[15px] sm:text-lg font-semibold tracking-tight text-white truncate">
               Pinnacle Gardens Estate
             </p>
-            <p className="text-[9.5px] sm:text-[11px] font-medium tracking-[0.26em] text-[#CBD5E1] uppercase mt-0.5 truncate">
+            <p className="text-xs font-medium tracking-[0.2em] text-[#CBD5E1] uppercase mt-0.5 truncate">
               Ikeja &middot; Lagos
             </p>
           </div>
@@ -131,7 +140,7 @@ export function WelcomePage() {
             initial={{ opacity: 0, y: 18 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
-            className="text-[clamp(2.35rem,5.4vw,4.35rem)] leading-[1.06] font-extrabold tracking-tight"
+            className="pge-type-cover"
           >
             <span className="block text-white">Find Your Place.</span>
             <span className="block text-[#3B82F6]">Build Your Future.</span>
@@ -141,7 +150,7 @@ export function WelcomePage() {
             initial={{ opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.5, delay: 0.1, ease: [0.16, 1, 0.3, 1] }}
-            className="mt-5 text-base sm:text-lg lg:text-[19px] text-[#E2E8F0] leading-relaxed max-w-xl"
+            className="mt-5 pge-type-cover-sub text-[#E2E8F0] max-w-xl"
           >
             Discover premium homes, residential land, rentals and investment opportunities in Ikeja, Lagos.
           </motion.p>
@@ -155,7 +164,7 @@ export function WelcomePage() {
             <button
               type="button"
               onClick={() => navigate('/properties')}
-              className="inline-flex items-center justify-center gap-2.5 min-h-[50px] px-7 py-3 rounded-full bg-[#2F6BFF] hover:bg-[#1E56E0] text-white text-sm sm:text-[15px] font-semibold shadow-[0_14px_34px_-10px_rgba(47,107,255,0.85)] hover:-translate-y-0.5 transition-all cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-2.5 min-h-[50px] px-7 py-3 rounded-full bg-[#2F6BFF] hover:bg-[#1E56E0] text-white text-[15px] font-semibold shadow-[0_14px_34px_-10px_rgba(47,107,255,0.85)] hover:-translate-y-0.5 transition-all cursor-pointer whitespace-nowrap"
             >
               Let&apos;s Get Started
               <ArrowRight className="w-4 h-4" />
@@ -164,7 +173,7 @@ export function WelcomePage() {
             <button
               type="button"
               onClick={() => navigate('/staff/login')}
-              className="inline-flex items-center justify-center gap-2.5 min-h-[50px] px-7 py-3 rounded-full bg-[#0B1530]/62 hover:bg-[#0B1530]/82 backdrop-blur-md text-white border border-white/38 hover:border-white/65 text-sm sm:text-[15px] font-medium hover:-translate-y-0.5 transition-all cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-2.5 min-h-[50px] px-7 py-3 rounded-full bg-[#0B1530]/62 hover:bg-[#0B1530]/82 backdrop-blur-md text-white border border-white/38 hover:border-white/65 text-[15px] font-semibold hover:-translate-y-0.5 transition-all cursor-pointer whitespace-nowrap"
             >
               <Lock className="w-4 h-4 text-[#93C5FD]" />
               Login &mdash; Administrative Use Only

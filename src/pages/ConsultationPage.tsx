@@ -3,6 +3,7 @@ import { Calendar, CheckCircle2, Clock } from 'lucide-react';
 import { CustomerLayout } from '../components/PortalLayout.tsx';
 import { Button, FieldLabel, SelectInput, TextAreaInput, TextInput } from '../components/ui.tsx';
 import { apiRequest } from '../lib/api.ts';
+import { fetchPublicConfig } from '../lib/publicConfigCache.ts';
 import { useToast } from '../context/ToastContext.tsx';
 import { CONSULTATION_TYPE_OPTIONS, getTodayIso } from '../shared/formOptions.ts';
 import { formatNaira, type PublicConfigResponse } from '../shared/types.ts';
@@ -24,7 +25,7 @@ export function ConsultationPage() {
   const [bookingRef, setBookingRef] = useState<string | null>(null);
 
   useEffect(() => {
-    apiRequest<PublicConfigResponse>('/api/public/config').then(setConfig).catch(() => {});
+    fetchPublicConfig().then(setConfig).catch(() => {});
   }, []);
 
   const feeMode = config?.settings.consultationMode || 'Free';
@@ -62,8 +63,8 @@ export function ConsultationPage() {
       <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-12 grid lg:grid-cols-12 gap-8 items-start">
         <div className="lg:col-span-5 space-y-5">
           <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#2F6BFF]">Advisory Desk</p>
-          <h1 className="text-3xl font-extrabold text-[#0B1530]">Book a Real Estate Consultation</h1>
-          <p className="text-sm text-[#667085] leading-relaxed">
+          <h1 className="pge-type-page text-[#0B1530]">Book a Real Estate Consultation</h1>
+          <p className="pge-type-body text-[#667085]">
             Speak directly with our advisory team regarding property purchase, land acquisition, rentals, or investment planning across Phase 1, Phase 2, and Phase 3.
           </p>
 

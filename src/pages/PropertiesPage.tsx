@@ -6,30 +6,11 @@ import { CustomerLayout } from '../components/PortalLayout.tsx';
 import { Button, EmptyState, FieldLabel, Modal, SafeImage, SelectInput, StatusText, TextInput } from '../components/ui.tsx';
 import { PurchaseEnquiryWizard, RentalEnquiryForm } from '../components/EnquiryWizard.tsx';
 import { apiRequest } from '../lib/api.ts';
+import { fetchPublicConfig } from '../lib/publicConfigCache.ts';
 import { formatNaira, type PropertyRecord, type PublicConfigResponse } from '../shared/types.ts';
 
-const HERO_SLIDES = [
-  {
-    src: '/src/assets/images/prop_detached_duplex_1798451445249.jpg',
-    alt: 'Modern detached duplex at Pinnacle Gardens Estate',
-  },
-  {
-    src: '/src/assets/images/hero_estate_welcome_1798451445167.jpg',
-    alt: 'Pinnacle Gardens Estate residential boulevard',
-  },
-  {
-    src: '/src/assets/images/prop_modern_apartment_1798451445979.jpg',
-    alt: 'Contemporary apartments in Ikeja, Lagos',
-  },
-  {
-    src: '/src/assets/images/prop_semi_duplex_1798451446572.jpg',
-    alt: 'Semi-detached family homes in Ikeja',
-  },
-  {
-    src: '/src/assets/images/prop_residential_land_1798451446698.jpg',
-    alt: 'Serviced residential land plots',
-  },
-];
+const PORTAL_HERO_JPG = '/src/assets/images/prop_detached_duplex_1798451445249.jpg';
+const PORTAL_HERO_WEBP = '/src/assets/images/prop_detached_duplex_1798451445249.webp';
 
 export function PropertiesPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -55,7 +36,7 @@ export function PropertiesPage() {
   const [calcMonths, setCalcMonths] = useState(12);
 
   useEffect(() => {
-    apiRequest<PublicConfigResponse>('/api/public/config')
+    fetchPublicConfig()
       .then(setConfig)
       .catch(() => {});
   }, []);
@@ -101,29 +82,29 @@ export function PropertiesPage() {
 
   return (
     <CustomerLayout whatsappNumber={config?.settings.whatsappNumber}>
-      {/* Short Rotating Property Hero Banner */}
+      {/* Static Optimized Architectural Hero Banner (slideshow reserved strictly for Cover Page) */}
       <section className="relative bg-[#0B1530] text-white overflow-hidden">
-        <div className="absolute inset-0 overflow-hidden opacity-55" aria-hidden="true">
-          {HERO_SLIDES.map((slide, idx) => (
-            <img
-              key={slide.src}
-              src={slide.src}
-              alt={slide.alt}
-              referrerPolicy="no-referrer"
-              className="pge-hero-slide"
-              style={{ animationDelay: `${idx * 6}s` }}
-            />
-          ))}
-        </div>
+        <picture className="absolute inset-0 block w-full h-full opacity-50" aria-hidden="true">
+          <source srcSet={PORTAL_HERO_WEBP} type="image/webp" />
+          <img
+            src={PORTAL_HERO_JPG}
+            alt="Modern detached duplex at Pinnacle Gardens Estate"
+            loading="eager"
+            decoding="sync"
+            fetchPriority="high"
+            referrerPolicy="no-referrer"
+            className="w-full h-full object-cover object-center"
+          />
+        </picture>
         <div
           aria-hidden="true"
           className="absolute inset-0 bg-gradient-to-r from-[#0B1530]/92 via-[#0B1530]/76 to-[#0B1530]/44"
         />
         <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-11">
-          <h1 className="text-2xl sm:text-4xl font-extrabold tracking-tight max-w-2xl">
+          <h1 className="pge-type-page text-white max-w-2xl">
             Explore Properties in Ikeja
           </h1>
-          <p className="mt-2 text-sm sm:text-base text-[#E2E8F0] max-w-xl">
+          <p className="mt-2 pge-type-body text-[#E2E8F0] max-w-xl">
             Find homes, land and investment opportunities.
           </p>
 
@@ -142,14 +123,14 @@ export function PropertiesPage() {
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
                 placeholder="Search by title, phase, type or reference..."
-                className="w-full py-2.5 text-sm text-[#172033] placeholder:text-[#98A2B3] focus:outline-none"
+                className="w-full py-2.5 text-sm sm:text-[15px] text-[#172033] placeholder:text-[#98A2B3] focus:outline-none"
               />
             </div>
             <div className="flex gap-2">
               <button
                 type="button"
                 onClick={() => setShowFilters((v) => !v)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-[#DCE5F4] text-xs font-semibold text-[#0B1530] hover:bg-[#F3F6FC] hover:border-[#2F6BFF]/40 cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-[#DCE5F4] text-[13px] font-semibold text-[#0B1530] hover:bg-[#F3F6FC] hover:border-[#2F6BFF]/40 cursor-pointer"
               >
                 <SlidersHorizontal className="w-3.5 h-3.5 text-[#2F6BFF]" />
                 Filters
@@ -291,30 +272,34 @@ export function PropertiesPage() {
                   <SafeImage
                     src={prop.images[0]}
                     alt={prop.title}
+                    variant="thumb"
+                    loading={idx < 3 ? 'eager' : 'lazy'}
+                    width={640}
+                    height={480}
                     className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
                   />
-                  <span className="absolute top-3 left-3 px-2.5 py-1 rounded-lg bg-[#0B1530]/82 backdrop-blur-xs text-white text-[11px] font-semibold">
+                  <span className="absolute top-3 left-3 px-2.5 py-1 rounded-lg bg-[#0B1530]/82 backdrop-blur-xs text-white text-xs font-medium">
                     {prop.listingType === 'Sale' ? 'For Sale' : prop.listingType === 'Rent' ? 'For Rent' : prop.listingType}
                   </span>
                 </Link>
 
                 <div className="p-5 flex-1 flex flex-col">
-                  <p className="text-xs font-medium text-[#667085] mb-1.5">
+                  <p className="pge-type-meta text-[#667085] mb-1.5">
                     {prop.propertyType} · {prop.phase}
                   </p>
 
-                  <Link to={`/properties/${prop.id}`} className="text-base font-bold text-[#0B1530] hover:text-[#2F6BFF] transition-colors line-clamp-1">
+                  <Link to={`/properties/${prop.id}`} className="pge-type-card text-[#0B1530] hover:text-[#2F6BFF] transition-colors line-clamp-1">
                     {prop.title}
                   </Link>
 
-                  <p className="mt-1 flex items-center gap-1.5 text-xs text-[#667085]">
+                  <p className="mt-1 flex items-center gap-1.5 pge-type-meta text-[#667085]">
                     <MapPin className="w-3.5 h-3.5 text-[#2F6BFF] shrink-0" />
                     <span className="truncate">{prop.location}</span>
                   </p>
 
-                  <p className="mt-3 text-xl font-extrabold text-[#0B1530] tabular-nums tracking-tight">
+                  <p className="mt-3 text-xl font-bold text-[#0B1530] tabular-nums tracking-tight">
                     {formatNaira(prop.price)}
-                    {prop.pricePeriod === 'per year' && <span className="text-xs font-medium text-[#667085]"> / year</span>}
+                    {prop.pricePeriod === 'per year' && <span className="text-xs font-normal text-[#667085]"> / year</span>}
                   </p>
 
                   <div className="mt-3 pt-3 border-t border-[#EDF2F9] flex items-center gap-4 text-xs text-[#475467] tabular-nums">
@@ -361,8 +346,8 @@ export function PropertiesPage() {
                 <Calculator className="w-4 h-4" />
                 Payment Plan Estimator
               </div>
-              <h2 className="text-2xl font-bold text-[#0B1530]">Estimate Your Instalment Schedule</h2>
-              <p className="mt-2 text-sm text-[#667085] max-w-xl">
+              <h2 className="pge-type-section text-[#0B1530]">Estimate Your Instalment Schedule</h2>
+              <p className="mt-2 pge-type-body text-[#667085] max-w-xl">
                 Select a property and preferred initial deposit to calculate the remaining balance and estimated equal monthly instalments. All plans require official management approval.
               </p>
 
@@ -438,7 +423,7 @@ export function PropertiesPage() {
                   <span className="font-semibold">{calcMonths} Months</span>
                 </div>
               </div>
-              <p className="mt-5 text-[11px] text-[#94A3B8]">
+              <p className="mt-5 pge-type-meta text-[#94A3B8]">
                 Illustrative calculation only. Final payment terms are confirmed by management prior to allocation.
               </p>
             </div>
@@ -455,8 +440,8 @@ export function PropertiesPage() {
             <div key={item.phase} className="pge-card p-6 flex flex-col justify-between">
               <div>
                 <StatusText status={item.phase} />
-                <h3 className="mt-3 text-lg font-bold text-[#0B1530]">Pinnacle {item.phase}</h3>
-                <p className="mt-2 text-sm text-[#667085] leading-relaxed">{item.desc}</p>
+                <h3 className="mt-3 pge-type-card text-[#0B1530]">Pinnacle {item.phase}</h3>
+                <p className="mt-2 pge-type-body text-[#667085]">{item.desc}</p>
               </div>
               <button
                 type="button"

@@ -4,6 +4,7 @@ import { CheckCircle2, Mail, MapPin, MessageCircle, Phone } from 'lucide-react';
 import { CustomerLayout } from '../components/PortalLayout.tsx';
 import { Button, FieldLabel, SafeImage, TextAreaInput, TextInput } from '../components/ui.tsx';
 import { apiRequest } from '../lib/api.ts';
+import { fetchPublicConfig } from '../lib/publicConfigCache.ts';
 import { useToast } from '../context/ToastContext.tsx';
 import type { PublicConfigResponse } from '../shared/types.ts';
 
@@ -12,7 +13,7 @@ const ABOUT_HERO = '/src/assets/images/hero_estate_welcome_1798451445167.jpg';
 export function AboutPage() {
   const [config, setConfig] = useState<PublicConfigResponse | null>(null);
   useEffect(() => {
-    apiRequest<PublicConfigResponse>('/api/public/config').then(setConfig).catch(() => {});
+    fetchPublicConfig().then(setConfig).catch(() => {});
   }, []);
 
   return (
@@ -21,10 +22,10 @@ export function AboutPage() {
         <div className="grid lg:grid-cols-2 gap-10 items-center">
           <div>
             <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#2F6BFF] mb-2">About Pinnacle Gardens Estate</p>
-            <h1 className="text-3xl sm:text-4xl font-extrabold text-[#0B1530] leading-tight">
+            <h1 className="pge-type-page text-[#0B1530]">
               Structured Living &amp; Estate Development in Ikeja, Lagos
             </h1>
-            <p className="mt-4 text-sm sm:text-base text-[#475467] leading-relaxed">
+            <p className="mt-4 pge-type-body text-[#475467]">
               Pinnacle Gardens Estate is organized into three progressive phases—Phase 1, Phase 2, and Phase 3—serving homeowners, corporate tenants, and real estate investors through one transparent digital platform connecting public discovery, dedicated staff advisory, and executive oversight.
             </p>
             <div className="mt-6 flex flex-wrap gap-3">
@@ -37,7 +38,13 @@ export function AboutPage() {
             </div>
           </div>
           <div className="rounded-3xl overflow-hidden border border-[rgba(47,107,255,0.16)] aspect-[16/10] bg-[#E5ECF6] shadow-lg">
-            <SafeImage src={ABOUT_HERO} alt="Pinnacle Gardens Estate boulevard" className="w-full h-full object-cover" />
+            <SafeImage
+              src={ABOUT_HERO}
+              alt="Pinnacle Gardens Estate boulevard"
+              loading="eager"
+              fetchPriority="high"
+              className="w-full h-full object-cover"
+            />
           </div>
         </div>
 
@@ -71,7 +78,7 @@ export function ContactPage() {
   const [ref, setRef] = useState<string | null>(null);
 
   useEffect(() => {
-    apiRequest<PublicConfigResponse>('/api/public/config').then(setConfig).catch(() => {});
+    fetchPublicConfig().then(setConfig).catch(() => {});
   }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -115,8 +122,8 @@ export function ContactPage() {
         <div className="lg:col-span-5 space-y-6">
           <div>
             <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#2F6BFF] mb-2">Contact Us</p>
-            <h1 className="text-3xl font-extrabold text-[#0B1530]">Speak With Our Estate Office</h1>
-            <p className="mt-3 text-sm text-[#667085] leading-relaxed">
+            <h1 className="pge-type-page text-[#0B1530]">Speak With Our Estate Office</h1>
+            <p className="mt-3 pge-type-body text-[#667085]">
               Reach out for property availability, plot inspections, or partnership enquiries across Ikeja, Lagos.
             </p>
           </div>
@@ -156,7 +163,7 @@ export function ContactPage() {
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-4">
-              <h2 className="text-xl font-bold text-[#0B1530]">Send an Enquiry</h2>
+              <h2 className="pge-type-section text-[#0B1530]">Send an Enquiry</h2>
               <div className="grid sm:grid-cols-2 gap-4">
                 <div className="sm:col-span-2"><FieldLabel required>Full Name</FieldLabel><TextInput required value={fullName} onChange={(e) => setFullName(e.target.value)} /></div>
                 <div><FieldLabel required>Phone Number</FieldLabel><TextInput required value={phone} onChange={(e) => setPhone(e.target.value)} /></div>

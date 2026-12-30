@@ -14,9 +14,9 @@ export function Button({
   const base =
     'inline-flex items-center justify-center gap-2 font-semibold rounded-xl transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2F6BFF]/35';
   const sizes = {
-    sm: 'px-3.5 py-2 text-xs',
+    sm: 'px-3.5 py-2 text-[13px]',
     md: 'px-5 py-2.5 text-sm',
-    lg: 'px-6 py-3.5 text-sm',
+    lg: 'px-6 py-3.5 text-[15px]',
   };
   const variants = {
     primary:
@@ -38,7 +38,7 @@ export function FieldLabel({
   required?: boolean;
 }) {
   return (
-    <label className="block text-xs font-semibold text-[#344054] mb-1.5">
+    <label className="block text-sm font-medium text-[#344054] mb-1.5">
       {children}
       {required && <span className="text-red-600 ml-0.5">*</span>}
     </label>
@@ -49,7 +49,7 @@ export function TextInput(props: React.InputHTMLAttributes<HTMLInputElement>) {
   return (
     <input
       {...props}
-      className={`w-full rounded-xl border border-[#DCE5F4] bg-white px-3.5 py-2.5 text-sm text-[#172033] placeholder:text-[#98A2B3] transition-colors focus:border-[#2F6BFF] focus:outline-none focus:ring-2 focus:ring-[#2F6BFF]/18 disabled:bg-[#F3F6FC] disabled:text-[#667085] ${props.className || ''}`}
+      className={`w-full rounded-xl border border-[#DCE5F4] bg-white px-3.5 py-2.5 text-sm sm:text-[15px] text-[#172033] placeholder:text-[#98A2B3] transition-colors focus:border-[#2F6BFF] focus:outline-none focus:ring-2 focus:ring-[#2F6BFF]/18 disabled:bg-[#F3F6FC] disabled:text-[#667085] ${props.className || ''}`}
     />
   );
 }
@@ -58,7 +58,7 @@ export function SelectInput(props: React.SelectHTMLAttributes<HTMLSelectElement>
   return (
     <select
       {...props}
-      className={`w-full rounded-xl border border-[#DCE5F4] bg-white px-3.5 py-2.5 text-sm text-[#172033] transition-colors focus:border-[#2F6BFF] focus:outline-none focus:ring-2 focus:ring-[#2F6BFF]/18 disabled:bg-[#F3F6FC] ${props.className || ''}`}
+      className={`w-full rounded-xl border border-[#DCE5F4] bg-white px-3.5 py-2.5 text-sm sm:text-[15px] text-[#172033] transition-colors focus:border-[#2F6BFF] focus:outline-none focus:ring-2 focus:ring-[#2F6BFF]/18 disabled:bg-[#F3F6FC] ${props.className || ''}`}
     />
   );
 }
@@ -67,7 +67,7 @@ export function TextAreaInput(props: React.TextareaHTMLAttributes<HTMLTextAreaEl
   return (
     <textarea
       {...props}
-      className={`w-full rounded-xl border border-[#DCE5F4] bg-white px-3.5 py-2.5 text-sm text-[#172033] placeholder:text-[#98A2B3] transition-colors focus:border-[#2F6BFF] focus:outline-none focus:ring-2 focus:ring-[#2F6BFF]/18 disabled:bg-[#F3F6FC] ${props.className || ''}`}
+      className={`w-full rounded-xl border border-[#DCE5F4] bg-white px-3.5 py-2.5 text-sm sm:text-[15px] text-[#172033] placeholder:text-[#98A2B3] transition-colors focus:border-[#2F6BFF] focus:outline-none focus:ring-2 focus:ring-[#2F6BFF]/18 disabled:bg-[#F3F6FC] ${props.className || ''}`}
     />
   );
 }
@@ -133,7 +133,7 @@ export function StatusText({ status }: { status: string }) {
   })();
 
   return (
-    <span className={`inline-flex items-center px-2.5 py-0.5 rounded-lg text-[11px] font-semibold whitespace-nowrap ${tone}`}>
+    <span className={`inline-flex items-center px-2.5 py-0.5 rounded-lg text-xs font-medium whitespace-nowrap ${tone}`}>
       {status}
     </span>
   );
@@ -183,8 +183,8 @@ export function Modal({
           >
             <div className="flex items-start justify-between gap-4 px-6 py-4 border-b border-[#E5ECF6] shrink-0">
               <div>
-                <h2 className="text-lg font-bold text-[#0B1530]">{title}</h2>
-                {subtitle && <p className="text-xs text-[#667085] mt-0.5">{subtitle}</p>}
+                <h2 className="text-lg sm:text-[20px] font-semibold text-[#0B1530]">{title}</h2>
+                {subtitle && <p className="text-xs sm:text-[13px] text-[#667085] mt-0.5">{subtitle}</p>}
               </div>
               <button
                 type="button"
@@ -203,14 +203,32 @@ export function Modal({
   );
 }
 
+function getLocalWebpSource(src: string, variant: 'full' | 'thumb'): string | null {
+  if (!src || !src.startsWith('/src/assets/images/') || !/\.jpe?g$/i.test(src)) {
+    return null;
+  }
+  const base = src.replace(/\.jpe?g$/i, '');
+  return variant === 'thumb' ? `${base}-thumb.webp` : `${base}.webp`;
+}
+
 export function SafeImage({
   src,
   alt,
   className = '',
+  loading = 'lazy',
+  fetchPriority,
+  variant = 'full',
+  width,
+  height,
 }: {
   src: string;
   alt: string;
   className?: string;
+  loading?: 'lazy' | 'eager';
+  fetchPriority?: 'high' | 'low' | 'auto';
+  variant?: 'full' | 'thumb';
+  width?: number;
+  height?: number;
 }) {
   const [failed, setFailed] = useState(false);
 
@@ -227,15 +245,32 @@ export function SafeImage({
     );
   }
 
-  return (
+  const webpSrc = getLocalWebpSource(src, variant);
+  const imgElement = (
     <img
       src={src}
       alt={alt}
+      width={width}
+      height={height}
+      loading={loading}
+      decoding={loading === 'eager' ? 'sync' : 'async'}
+      fetchPriority={fetchPriority}
       referrerPolicy="no-referrer"
       onError={() => setFailed(true)}
       className={className}
     />
   );
+
+  if (webpSrc) {
+    return (
+      <picture className="block w-full h-full">
+        <source srcSet={webpSrc} type="image/webp" />
+        {imgElement}
+      </picture>
+    );
+  }
+
+  return imgElement;
 }
 
 export function EmptyState({
@@ -252,7 +287,7 @@ export function EmptyState({
       <div className="w-12 h-12 rounded-xl bg-[#EBF1FF] text-[#2F6BFF] flex items-center justify-center mb-3">
         <Building2 className="w-6 h-6" />
       </div>
-      <h3 className="text-base font-bold text-[#0B1530]">{title}</h3>
+      <h3 className="text-base sm:text-lg font-semibold text-[#0B1530]">{title}</h3>
       <p className="mt-1 text-sm text-[#667085] max-w-md">{description}</p>
       {action && <div className="mt-5">{action}</div>}
     </div>
@@ -313,11 +348,11 @@ export function KpiCard({
     <div className="rounded-2xl bg-white border border-[rgba(47,107,255,0.14)] shadow-[0_8px_24px_-16px_rgba(11,21,48,0.18)] p-5 transition-all duration-150 hover:-translate-y-0.5 hover:shadow-[0_14px_30px_-16px_rgba(11,21,48,0.22)]">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-xs font-semibold text-[#667085] truncate">{label}</p>
+          <p className="text-xs sm:text-[13px] font-medium text-[#667085] truncate">{label}</p>
           <p className="mt-2 text-2xl font-bold text-[#0B1530] tabular-nums tracking-tight">
             {value}
           </p>
-          {hint && <p className="mt-1 text-xs text-[#667085]">{hint}</p>}
+          {hint && <p className="mt-1 text-xs sm:text-[13px] text-[#667085]">{hint}</p>}
         </div>
         <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${iconBg}`}>
           {icon}

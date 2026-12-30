@@ -137,7 +137,7 @@ export function AdminOverviewView({
       <section className="rounded-3xl bg-gradient-to-r from-[#0B1530] via-[#132247] to-[#1D3B8B] text-white p-6 sm:p-7 shadow-[0_18px_42px_-22px_rgba(11,21,48,0.55)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#93C5FD]">Executive Overview</p>
-          <h2 className="mt-1 text-2xl sm:text-3xl font-extrabold tracking-tight">Welcome, CEO</h2>
+          <h2 className="mt-1 pge-type-page text-white">Welcome, CEO</h2>
           <p className="mt-1.5 text-sm text-[#CBD5E1]">
             Monitor estate operations, leads, inspections, revenue verification, and staff accountability in real time.
           </p>
@@ -173,7 +173,7 @@ export function AdminOverviewView({
       <div className="grid lg:grid-cols-2 gap-6">
         <section className="pge-card p-5">
           <div className="flex items-center justify-between mb-3">
-            <h2 className="text-base font-bold text-[#0B1530]">Pending Follow-up Reports</h2>
+            <h2 className="text-[18px] font-semibold text-[#0B1530]">Pending Follow-up Reports</h2>
             <button type="button" onClick={() => onNavigate('/admin/reports-review')} className="text-xs font-semibold text-[#2F6BFF] hover:underline cursor-pointer">
               Review Queue
             </button>
@@ -199,7 +199,7 @@ export function AdminOverviewView({
 
         <section className="pge-card p-5">
           <div className="flex items-center justify-between mb-3">
-            <h2 className="text-base font-bold text-[#0B1530]">Reports Requiring Revision</h2>
+            <h2 className="text-[18px] font-semibold text-[#0B1530]">Reports Requiring Revision</h2>
             <button type="button" onClick={() => onNavigate('/admin/reports-review')} className="text-xs font-semibold text-[#2F6BFF] hover:underline cursor-pointer">
               Open Review
             </button>
@@ -227,7 +227,7 @@ export function AdminOverviewView({
       {/* Charts */}
       <div className="grid lg:grid-cols-12 gap-6">
         <section className="lg:col-span-5 pge-card p-5">
-          <h2 className="text-base font-bold text-[#0B1530] mb-4">Leads by Source</h2>
+          <h2 className="text-[18px] font-semibold text-[#0B1530] mb-4">Leads by Source</h2>
           {sourceData.length === 0 ? (
             <EmptyState title="No leads recorded yet" description="Customer enquiries and staff-created leads will populate this chart live." />
           ) : (
@@ -247,7 +247,7 @@ export function AdminOverviewView({
         </section>
 
         <section className="lg:col-span-7 pge-card p-5">
-          <h2 className="text-base font-bold text-[#0B1530] mb-4">Enquiry Trend (Monthly)</h2>
+          <h2 className="text-[18px] font-semibold text-[#0B1530] mb-4">Enquiry Trend (Monthly)</h2>
           <div className="h-60">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={trendData}>
@@ -262,7 +262,7 @@ export function AdminOverviewView({
         </section>
 
         <section className="lg:col-span-6 pge-card p-5">
-          <h2 className="text-base font-bold text-[#0B1530] mb-4">Pipeline Stage Breakdown</h2>
+          <h2 className="text-[18px] font-semibold text-[#0B1530] mb-4">Pipeline Stage Breakdown</h2>
           <div className="h-56">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={stageData}>
@@ -277,7 +277,7 @@ export function AdminOverviewView({
         </section>
 
         <section className="lg:col-span-6 pge-card p-5">
-          <h2 className="text-base font-bold text-[#0B1530] mb-4">Phase Performance</h2>
+          <h2 className="text-[18px] font-semibold text-[#0B1530] mb-4">Phase Performance</h2>
           <div className="h-56">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={phaseData}>
@@ -297,7 +297,7 @@ export function AdminOverviewView({
       <div className="grid lg:grid-cols-2 gap-6">
         <section className="rounded-2xl bg-white border border-[#E2E8F0] p-5">
           <div className="flex items-center justify-between mb-4">
-            <h2 className="text-base font-bold text-[#0F172A]">Recent Leads</h2>
+            <h2 className="text-[18px] font-semibold text-[#0F172A]">Recent Leads</h2>
             <button type="button" onClick={() => onNavigate('/admin/crm')} className="text-xs font-semibold text-[#2F6BFF] hover:underline cursor-pointer">Open CRM</button>
           </div>
           {data.leads.length === 0 ? (
@@ -319,7 +319,7 @@ export function AdminOverviewView({
 
         <section className="rounded-2xl bg-white border border-[#E2E8F0] p-5">
           <div className="flex items-center justify-between mb-4">
-            <h2 className="text-base font-bold text-[#0F172A]">Recent System &amp; Staff Activities</h2>
+            <h2 className="text-[18px] font-semibold text-[#0F172A]">Recent System &amp; Staff Activities</h2>
             <button type="button" onClick={() => onNavigate('/admin/staff')} className="text-xs font-semibold text-[#2F6BFF] hover:underline cursor-pointer">Staff Spotter</button>
           </div>
           {data.activities.length === 0 ? (
@@ -503,7 +503,7 @@ export function AdminCrmView({
                       <p className="text-xs font-semibold text-[#0F172A] truncate">{l.customerName}</p>
                       <p className="text-[11px] text-[#64748B] truncate mt-0.5">{l.enquiryType} · {l.phase}</p>
                       <p className="text-[11px] text-[#2F6BFF] font-mono mt-1.5">{l.enquiryRef}</p>
-                      <p className="text-[10px] text-[#64748B] mt-1 truncate">Assignee: {staffNameById(l.assignedStaffId)}</p>
+                      <p className="text-xs text-[#64748B] mt-1 truncate">Assignee: {staffNameById(l.assignedStaffId)}</p>
                     </div>
                   ))}
                   {items.length === 0 && <p className="text-[11px] text-[#94A3B8] text-center py-6">Empty</p>}
