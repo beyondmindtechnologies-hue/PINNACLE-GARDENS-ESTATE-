@@ -271,6 +271,7 @@ export function PropertiesPage() {
                 <Link to={`/properties/${prop.id}`} className="relative aspect-[4/3] overflow-hidden bg-[#E5ECF6] block">
                   <SafeImage
                     src={prop.images[0]}
+                    fallbackSrcs={prop.images.slice(1)}
                     alt={prop.title}
                     variant="thumb"
                     loading={idx < 3 ? 'eager' : 'lazy'}

@@ -34,6 +34,7 @@ export async function apiRequest<T>(
 ): Promise<T> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
+    'X-Requested-With': 'XMLHttpRequest',
     ...((options.headers as Record<string, string>) || {}),
   };
 
@@ -43,6 +44,7 @@ export async function apiRequest<T>(
 
   const res = await fetch(path, {
     ...options,
+    credentials: 'same-origin',
     headers,
   });
 
@@ -78,9 +80,11 @@ export async function apiRequest<T>(
 }
 
 export async function downloadAuthenticatedCsv(entity: 'leads' | 'customers' | 'payments' | 'properties') {
-  const headers: Record<string, string> = {};
+  const headers: Record<string, string> = {
+    'X-Requested-With': 'XMLHttpRequest',
+  };
   if (inMemoryToken) headers.Authorization = `Bearer ${inMemoryToken}`;
-  const res = await fetch(`/api/admin/export/${entity}`, { headers });
+  const res = await fetch(`/api/admin/export/${entity}`, { credentials: 'same-origin', headers });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: 'Export failed.' }));
     throw new Error(err.error || 'Export failed.');
@@ -97,9 +101,11 @@ export async function downloadAuthenticatedCsv(entity: 'leads' | 'customers' | '
 }
 
 export async function downloadAuthenticatedFile(urlPath: string, fallbackFilename: string) {
-  const headers: Record<string, string> = {};
+  const headers: Record<string, string> = {
+    'X-Requested-With': 'XMLHttpRequest',
+  };
   if (inMemoryToken) headers.Authorization = `Bearer ${inMemoryToken}`;
-  const res = await fetch(urlPath, { headers });
+  const res = await fetch(urlPath, { credentials: 'same-origin', headers });
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: 'File download failed.' }));
     throw new Error((err as { error?: string }).error || 'File download failed.');

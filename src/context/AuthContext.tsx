@@ -35,13 +35,33 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setNeedsInitialCeoSetup(status.needsInitialCeoSetup);
     } catch {
       // Keep current state safely
-    } finally {
-      setIsCheckingAuth(false);
     }
   }, []);
 
   useEffect(() => {
-    refreshBootstrapStatus();
+    let active = true;
+    const init = async () => {
+      try {
+        const [, meResult] = await Promise.allSettled([
+          refreshBootstrapStatus(),
+          apiRequest<{ user: SafeUser }>('/api/auth/me'),
+        ]);
+        if (!active) return;
+        if (meResult.status === 'fulfilled' && meResult.value?.user) {
+          setUser(meResult.value.user);
+        } else {
+          setAuthToken(null);
+          setTokenState(null);
+          setUser(null);
+        }
+      } finally {
+        if (active) setIsCheckingAuth(false);
+      }
+    };
+    void init();
+    return () => {
+      active = false;
+    };
   }, [refreshBootstrapStatus]);
 
   const login = useCallback(async (email: string, password: string) => {

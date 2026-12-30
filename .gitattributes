@@ -1,0 +1,13 @@
+# Treat all image and binary assets as binary so Git never alters bytes across platforms
+*.jpg binary
+*.jpeg binary
+*.png binary
+*.webp binary
+*.gif binary
+*.ico binary
+*.avif binary
+*.pdf binary
+*.docx binary
+
+# Protect original image assets from accidental auto-merge overwrites (flag conflict instead)
+src/assets/images/* binary merge=binary

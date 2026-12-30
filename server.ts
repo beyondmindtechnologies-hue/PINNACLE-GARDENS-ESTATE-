@@ -10,6 +10,9 @@ import {
   buildRateKey,
   checkAndIncrementRateLimit,
   clearRateLimit,
+  clearSessionCookie,
+  computeEnvPasscodeFingerprint,
+  extractTokenFromRequest,
   getClientIp,
   getEnvCeoCredentials,
   getRateLimitStatus,
@@ -18,8 +21,10 @@ import {
   isTokenRevoked,
   revokeSessionToken,
   safeEqualString,
+  setSessionCookie,
   signSessionToken,
   toSafeUser,
+  verifyCookieCsrf,
   verifyPassword,
   verifySessionToken,
   type TokenPayload,
@@ -31,6 +36,7 @@ import {
   genRef,
   getDb,
   getPersistenceStatus,
+  hasPendingDbWrites,
   logAudit,
   pushNotification,
   saveDb,
@@ -111,6 +117,16 @@ app.use(async (req, res, next) => {
       if (sending) return res;
       sending = true;
       if (res.statusCode >= 400) {
+        if (hasPendingDbWrites()) {
+          void flushPendingDbWrites()
+            .catch(() => {
+              // Preserve original error response even if auxiliary log flush fails
+            })
+            .finally(() => {
+              origJson(body);
+            });
+          return res;
+        }
         return origJson(body);
       }
       void flushPendingDbWrites().then((flushed) => {
@@ -345,33 +361,57 @@ function hasDbCeo(): boolean {
 
 async function getBearerAuth(
   req: Request
-): Promise<{ user: SafeUser; payload: TokenPayload } | null> {
-  const header = req.headers.authorization;
-  if (!header || !header.startsWith('Bearer ')) return null;
-  const token = header.slice(7).trim();
-  const payload = verifySessionToken(token);
-  if (!payload) return null;
+): Promise<
+  | { ok: true; user: SafeUser; payload: TokenPayload }
+  | { ok: false; reason: 'missing' | 'invalid' | 'csrf'; clearCookie: boolean }
+> {
+  const extracted = extractTokenFromRequest(req);
+  if (!extracted) return { ok: false, reason: 'missing', clearCookie: false };
 
-  if (await isTokenRevoked(payload.jti)) return null;
+  if (extracted.source === 'cookie' && !verifyCookieCsrf(req)) {
+    return { ok: false, reason: 'csrf', clearCookie: false };
+  }
+
+  const clearCookie = extracted.source === 'cookie';
+  const payload = verifySessionToken(extracted.token);
+  if (!payload) return { ok: false, reason: 'invalid', clearCookie };
+
+  if (await isTokenRevoked(payload.jti)) {
+    return { ok: false, reason: 'invalid', clearCookie };
+  }
 
   if (payload.envOverride) {
     const envCeo = getEnvCeoCredentials();
-    if (!envCeo) return null;
-    return { user: envCeoVirtualUser(envCeo.email), payload };
+    if (!envCeo) return { ok: false, reason: 'invalid', clearCookie };
+    const expectedFp = computeEnvPasscodeFingerprint(envCeo.passcode);
+    if (!payload.envFp || !safeEqualString(payload.envFp, expectedFp)) {
+      return { ok: false, reason: 'invalid', clearCookie };
+    }
+    return { ok: true, user: envCeoVirtualUser(envCeo.email), payload };
   }
 
   const db = getDb();
   const profile = db.profiles.find((p) => p.id === payload.sub);
-  if (!profile || profile.status !== 'active') return null;
-  if ((payload.ver ?? 1) !== (profile.tokenVersion ?? 1)) return null;
-  return { user: toSafeUser(profile), payload };
+  if (!profile || profile.status !== 'active') {
+    return { ok: false, reason: 'invalid', clearCookie };
+  }
+  if ((payload.ver ?? 1) !== (profile.tokenVersion ?? 1)) {
+    return { ok: false, reason: 'invalid', clearCookie };
+  }
+  return { ok: true, user: toSafeUser(profile), payload };
 }
 
 async function requireAuth(req: Request, res: Response, next: NextFunction) {
   try {
     const resolved = await getBearerAuth(req);
-    if (!resolved) {
-      res.status(401).json({ error: 'Authentication required. Please log in.' });
+    if (!resolved.ok) {
+      if (resolved.clearCookie) clearSessionCookie(res, req);
+      res.status(resolved.reason === 'csrf' ? 403 : 401).json({
+        error:
+          resolved.reason === 'csrf'
+            ? 'Cross-site request blocked for security.'
+            : 'Authentication required. Please log in.',
+      });
       return;
     }
     req.authUser = resolved.user;
@@ -385,8 +425,14 @@ async function requireAuth(req: Request, res: Response, next: NextFunction) {
 async function requireCeo(req: Request, res: Response, next: NextFunction) {
   try {
     const resolved = await getBearerAuth(req);
-    if (!resolved) {
-      res.status(401).json({ error: 'Authentication required. Please log in.' });
+    if (!resolved.ok) {
+      if (resolved.clearCookie) clearSessionCookie(res, req);
+      res.status(resolved.reason === 'csrf' ? 403 : 401).json({
+        error:
+          resolved.reason === 'csrf'
+            ? 'Cross-site request blocked for security.'
+            : 'Authentication required. Please log in.',
+      });
       return;
     }
     if (resolved.user.role !== 'ceo') {
@@ -1165,6 +1211,7 @@ app.post('/api/auth/bootstrap-ceo', async (req, res) => {
   saveDb();
 
   const token = signSessionToken({ sub: ceo.id, role: ceo.role, email: ceo.email, ver: ceo.tokenVersion });
+  setSessionCookie(res, req, token);
   res.status(201).json({ token, user: toSafeUser(ceo) });
 });
 
@@ -1248,7 +1295,15 @@ app.post('/api/auth/login', async (req, res) => {
   if (envCeo && email === envCeo.email && safeEqualString(password, envCeo.passcode)) {
     await clearRateLimit(failKey);
     const user = envCeoVirtualUser(envCeo.email);
-    const token = signSessionToken({ sub: user.id, role: 'ceo', email: user.email, envOverride: true, ver: 1 });
+    const token = signSessionToken({
+      sub: user.id,
+      role: 'ceo',
+      email: user.email,
+      envOverride: true,
+      envFp: computeEnvPasscodeFingerprint(envCeo.passcode),
+      ver: 1,
+    });
+    setSessionCookie(res, req, token);
     logAudit({
       actorId: user.id,
       actorName: user.fullName,
@@ -1302,6 +1357,7 @@ app.post('/api/auth/login', async (req, res) => {
     email: profile.email,
     ver: profile.tokenVersion ?? 1,
   });
+  setSessionCookie(res, req, token);
   res.json({ token, user: toSafeUser(profile) });
 });
 
@@ -1413,6 +1469,7 @@ app.post('/api/auth/staff-login', async (req, res) => {
     email: profile.email,
     ver: profile.tokenVersion ?? 1,
   });
+  setSessionCookie(res, req, token);
   res.json({ token, user: toSafeUser(profile) });
 });
 
@@ -1422,6 +1479,7 @@ app.post('/api/auth/logout', requireAuth, async (req, res) => {
   if (payload?.jti) {
     await revokeSessionToken(payload.jti, user.id, payload.exp, 'logout');
   }
+  clearSessionCookie(res, req);
   logAudit({
     actorId: user.id,
     actorName: user.fullName,
@@ -1547,6 +1605,7 @@ app.post('/api/auth/change-password', requireAuth, async (req, res) => {
     details: 'User updated account password; all prior session tokens invalidated.',
   });
   saveDb();
+  setSessionCookie(res, req, nextToken);
   res.json({ ok: true, token: nextToken, user: toSafeUser(profile) });
 });
 
@@ -3385,7 +3444,11 @@ async function startServer() {
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
     app.use(express.static(distDir));
-    app.get('*', (_req, res) => {
+    app.get('*', (req, res) => {
+      if (req.path.startsWith('/api/')) {
+        res.status(404).json({ error: 'API route not found.' });
+        return;
+      }
       const indexFile = path.join(distDir, 'index.html');
       if (fs.existsSync(indexFile)) {
         res.sendFile(indexFile);

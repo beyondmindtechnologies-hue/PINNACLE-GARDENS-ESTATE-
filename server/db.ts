@@ -284,6 +284,10 @@ export function saveDb(): void {
   }
 }
 
+export function hasPendingDbWrites(): boolean {
+  return dirtyPending;
+}
+
 export async function flushPendingDbWrites(): Promise<{ ok: boolean; error?: string }> {
   if (!dirtyPending || !memoryDb) return { ok: true };
 

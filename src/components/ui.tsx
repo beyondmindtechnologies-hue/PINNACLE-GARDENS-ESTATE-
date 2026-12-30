@@ -203,16 +203,31 @@ export function Modal({
   );
 }
 
+// Explicit allowlist of local estate assets verified to have .webp and -thumb.webp siblings.
+// Prevents future newly added .jpg images from requesting a non-existent .webp <source>.
+const VERIFIED_LOCAL_WEBP_BASES = new Set([
+  '/src/assets/images/hero_estate_welcome_1798451445167',
+  '/src/assets/images/prop_detached_duplex_1798451445249',
+  '/src/assets/images/prop_executive_interior_1798451447188',
+  '/src/assets/images/prop_modern_apartment_1798451445979',
+  '/src/assets/images/prop_residential_land_1798451446698',
+  '/src/assets/images/prop_semi_duplex_1798451446572',
+]);
+
 function getLocalWebpSource(src: string, variant: 'full' | 'thumb'): string | null {
   if (!src || !src.startsWith('/src/assets/images/') || !/\.jpe?g$/i.test(src)) {
     return null;
   }
   const base = src.replace(/\.jpe?g$/i, '');
+  if (!VERIFIED_LOCAL_WEBP_BASES.has(base)) {
+    return null;
+  }
   return variant === 'thumb' ? `${base}-thumb.webp` : `${base}.webp`;
 }
 
 export function SafeImage({
   src,
+  fallbackSrcs,
   alt,
   className = '',
   loading = 'lazy',
@@ -222,6 +237,7 @@ export function SafeImage({
   height,
 }: {
   src: string;
+  fallbackSrcs?: string[];
   alt: string;
   className?: string;
   loading?: 'lazy' | 'eager';
@@ -230,9 +246,20 @@ export function SafeImage({
   width?: number;
   height?: number;
 }) {
-  const [failed, setFailed] = useState(false);
+  const candidates = [
+    src,
+    ...(fallbackSrcs || []).filter((url) => Boolean(url) && url !== src),
+  ].filter(Boolean);
+  const candidateKey = candidates.join('|');
+  const [candidateIndex, setCandidateIndex] = useState(0);
 
-  if (failed || !src) {
+  useEffect(() => {
+    setCandidateIndex(0);
+  }, [candidateKey]);
+
+  const activeSrc = candidates[candidateIndex] || '';
+
+  if (!activeSrc) {
     return (
       <div
         className={`flex flex-col items-center justify-center bg-gradient-to-br from-[#0B1530] via-[#152447] to-[#2F6BFF]/85 text-white ${className}`}
@@ -245,10 +272,10 @@ export function SafeImage({
     );
   }
 
-  const webpSrc = getLocalWebpSource(src, variant);
+  const webpSrc = getLocalWebpSource(activeSrc, variant);
   const imgElement = (
     <img
-      src={src}
+      src={activeSrc}
       alt={alt}
       width={width}
       height={height}
@@ -256,7 +283,7 @@ export function SafeImage({
       decoding={loading === 'eager' ? 'sync' : 'async'}
       fetchPriority={fetchPriority}
       referrerPolicy="no-referrer"
-      onError={() => setFailed(true)}
+      onError={() => setCandidateIndex((idx) => idx + 1)}
       className={className}
     />
   );

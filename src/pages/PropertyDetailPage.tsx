@@ -98,6 +98,7 @@ export function PropertyDetailPage() {
                 <div className="aspect-[4/3] bg-[#E5ECF6]">
                   <SafeImage
                     src={property.images[activeImg] || property.images[0]}
+                    fallbackSrcs={property.images.filter((_, i) => i !== activeImg)}
                     alt={property.title}
                     loading="eager"
                     fetchPriority="high"

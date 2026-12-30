@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 import type { ProfileRecord, SafeUser } from '../src/shared/types.ts';
 import {
   getSupabaseAdmin,
@@ -62,9 +62,108 @@ export interface TokenPayload {
   iat: number;
   exp: number;
   envOverride?: boolean;
+  envFp?: string;
 }
 
+export const SESSION_COOKIE_NAME = 'pge_session';
 const TOKEN_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
+
+export function computeEnvPasscodeFingerprint(passcode: string): string {
+  return crypto
+    .createHmac('sha256', getSigningSecret())
+    .update(`env-ceo-fp:${passcode}`)
+    .digest('hex')
+    .slice(0, 32);
+}
+
+export function isSecureCookieRequest(req: Request): boolean {
+  if (req.secure || Boolean(process.env.VERCEL)) return true;
+  const forwardedProto = req.headers['x-forwarded-proto'];
+  if (typeof forwardedProto === 'string') {
+    const first = forwardedProto.split(',')[0]?.trim().toLowerCase();
+    if (first === 'https') return true;
+  }
+  return false;
+}
+
+function buildCookieAttributes(req: Request, maxAgeSec: number): string {
+  if (isSecureCookieRequest(req)) {
+    return `Path=/; HttpOnly; Secure; SameSite=None; Partitioned; Max-Age=${maxAgeSec}`;
+  }
+  return `Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSec}`;
+}
+
+export function setSessionCookie(res: Response, req: Request, token: string): void {
+  const maxAgeSec = Math.floor(TOKEN_TTL_MS / 1000);
+  res.setHeader(
+    'Set-Cookie',
+    `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; ${buildCookieAttributes(req, maxAgeSec)}`
+  );
+}
+
+export function clearSessionCookie(res: Response, req: Request): void {
+  res.setHeader('Set-Cookie', `${SESSION_COOKIE_NAME}=; ${buildCookieAttributes(req, 0)}`);
+}
+
+export function parseCookieHeader(cookieHeader: string | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!cookieHeader) return out;
+  for (const part of cookieHeader.split(';')) {
+    const eqIdx = part.indexOf('=');
+    if (eqIdx <= 0) continue;
+    const key = part.slice(0, eqIdx).trim();
+    const rawVal = part.slice(eqIdx + 1).trim();
+    if (!key) continue;
+    try {
+      out[key] = decodeURIComponent(rawVal);
+    } catch {
+      out[key] = rawVal;
+    }
+  }
+  return out;
+}
+
+export function extractTokenFromRequest(
+  req: Request
+): { token: string; source: 'bearer' | 'cookie' } | null {
+  const header = req.headers.authorization;
+  if (header && header.startsWith('Bearer ')) {
+    const token = header.slice(7).trim();
+    if (token) return { token, source: 'bearer' };
+  }
+  const cookies = parseCookieHeader(req.headers.cookie);
+  const cookieToken = cookies[SESSION_COOKIE_NAME]?.trim();
+  if (cookieToken) {
+    return { token: cookieToken, source: 'cookie' };
+  }
+  return null;
+}
+
+export function verifyCookieCsrf(req: Request): boolean {
+  const method = req.method.toUpperCase();
+  if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') return true;
+  const xrw = req.headers['x-requested-with'];
+  if (typeof xrw === 'string' && xrw.trim().toLowerCase() === 'xmlhttprequest') {
+    return true;
+  }
+  const origin = req.headers.origin;
+  if (typeof origin === 'string' && origin.trim()) {
+    try {
+      const originHost = new URL(origin).host.toLowerCase();
+      const forwardedHost = req.headers['x-forwarded-host'];
+      const hostHeader =
+        typeof forwardedHost === 'string' && forwardedHost.trim()
+          ? forwardedHost.split(',')[0].trim().toLowerCase()
+          : String(req.headers.host || '').trim().toLowerCase();
+      if (originHost && hostHeader && originHost === hostHeader) {
+        return true;
+      }
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
 
 export function signSessionToken(
   payload: Omit<TokenPayload, 'jti' | 'iat' | 'exp' | 'ver'> & { ver?: number }
@@ -76,6 +175,7 @@ export function signSessionToken(
     email: payload.email,
     ver: payload.ver ?? 1,
     envOverride: payload.envOverride,
+    envFp: payload.envFp,
     iat: Date.now(),
     exp: Date.now() + TOKEN_TTL_MS,
   };
