@@ -1,536 +1,221 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
   ArrowRight,
-  Bath,
-  BedDouble,
-  Building2,
-  Headphones,
+  BarChart3,
+  Handshake,
   Home,
-  KeyRound,
-  Landmark,
-  MapPin,
-  Maximize2,
-  Phone,
-  Search,
+  Lock,
   ShieldCheck,
-  SlidersHorizontal,
-  TrendingUp,
 } from 'lucide-react';
-import { CustomerLayout } from '../components/PortalLayout.tsx';
-import { Button, EmptyState, FieldLabel, Modal, SafeImage, SelectInput } from '../components/ui.tsx';
-import { PurchaseEnquiryWizard, RentalEnquiryForm } from '../components/EnquiryWizard.tsx';
-import { apiRequest } from '../lib/api.ts';
-import { formatNaira, type PropertyRecord, type PublicConfigResponse } from '../shared/types.ts';
 
-const SLIDES = [
-  {
-    src: '/src/assets/images/hero_estate_welcome_1798451445167.jpg',
-    alt: 'Pinnacle Gardens Estate gated boulevard in Ikeja, Lagos',
-  },
+const COVER_SLIDES = [
   {
     src: '/src/assets/images/prop_detached_duplex_1798451445249.jpg',
-    alt: 'Luxury detached duplex residence at Pinnacle Gardens Estate',
+    alt: 'Modern luxury detached duplex at Pinnacle Gardens Estate, Ikeja',
   },
   {
-    src: '/src/assets/images/prop_modern_apartment_1798451445979.jpg',
-    alt: 'Contemporary apartment residences in Ikeja',
+    src: '/src/assets/images/hero_estate_welcome_1798451445167.jpg',
+    alt: 'Landscaped residential boulevard inside Pinnacle Gardens Estate',
   },
   {
     src: '/src/assets/images/prop_semi_duplex_1798451446572.jpg',
-    alt: 'Modern semi-detached family homes in Lagos',
-  },
-  {
-    src: '/src/assets/images/prop_residential_land_1798451446698.jpg',
-    alt: 'Serviced residential land plots ready for development',
+    alt: 'Contemporary family residences in Ikeja, Lagos',
   },
 ];
 
-const QUICK_CATEGORIES = [
-  { id: 'Sale', label: 'Buy', icon: Home },
-  { id: 'Rent', label: 'Rent', icon: KeyRound },
-  { id: 'Land', label: 'Land', icon: Landmark },
-  { id: 'Investment', label: 'Investment', icon: TrendingUp },
-] as const;
+const TRUST_ITEMS = [
+  { icon: Home, label: 'Premium Properties' },
+  { icon: ShieldCheck, label: 'Secure & Reliable Transactions' },
+  { icon: Handshake, label: 'Trusted Partner' },
+  { icon: BarChart3, label: 'Smart Investment Opportunities' },
+];
 
 export function WelcomePage() {
   const navigate = useNavigate();
-  const [config, setConfig] = useState<PublicConfigResponse | null>(null);
-  const [properties, setProperties] = useState<PropertyRecord[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-
-  // Compact discovery filter state
-  const [q, setQ] = useState('');
-  const [listingType, setListingType] = useState<string>('All');
-  const [phase, setPhase] = useState<string>('All');
-  const [showFilters, setShowFilters] = useState(false);
-  const [minBeds, setMinBeds] = useState('');
-  const [maxPrice, setMaxPrice] = useState('');
-
-  // Quick enquire modal
-  const [enquireProp, setEnquireProp] = useState<PropertyRecord | null>(null);
+  const [activeSlide, setActiveSlide] = useState(0);
 
   useEffect(() => {
-    apiRequest<PublicConfigResponse>('/api/public/config')
-      .then(setConfig)
-      .catch(() => {});
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReduced) return;
+
+    const timer = window.setInterval(() => {
+      setActiveSlide((prev) => (prev + 1) % COVER_SLIDES.length);
+    }, 6000);
+    return () => window.clearInterval(timer);
   }, []);
 
-  const fetchProperties = useCallback(async () => {
-    setLoading(true);
-    setError('');
-    try {
-      const params = new URLSearchParams();
-      if (q.trim()) params.set('q', q.trim());
-      if (listingType !== 'All') params.set('listingType', listingType);
-      if (phase !== 'All') params.set('phase', phase);
-      if (minBeds) params.set('minBeds', minBeds);
-      if (maxPrice) params.set('maxPrice', maxPrice);
-      const res = await apiRequest<{ properties: PropertyRecord[] }>(
-        `/api/public/properties?${params.toString()}`
-      );
-      setProperties(res.properties);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load properties right now.');
-    } finally {
-      setLoading(false);
-    }
-  }, [q, listingType, phase, minBeds, maxPrice]);
-
-  useEffect(() => {
-    fetchProperties();
-  }, [fetchProperties]);
-
-  const scrollToDiscovery = () => {
-    const el = document.getElementById('explore-properties');
-    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  };
-
   return (
-    <CustomerLayout whatsappNumber={config?.settings.whatsappNumber}>
-      {/* Compact Architectural Slideshow Hero */}
-      <section className="relative overflow-hidden bg-[#0B1530] text-white min-h-[430px] sm:min-h-[500px] lg:min-h-[530px] flex items-center">
-        {/* Smooth CSS-only 5-slide architectural crossfade */}
-        <div className="absolute inset-0 overflow-hidden" aria-hidden="true">
-          {SLIDES.map((slide, idx) => (
+    <div className="relative min-h-[100dvh] w-full overflow-hidden flex flex-col justify-between bg-[#060E24] text-white">
+      {/* Rotating architectural backdrop (smooth CSS opacity + subtle zoom) */}
+      <div className="absolute inset-0 overflow-hidden" aria-hidden="true">
+        {COVER_SLIDES.map((slide, idx) => {
+          const isActive = idx === activeSlide;
+          return (
             <img
               key={slide.src}
               src={slide.src}
               alt={slide.alt}
               referrerPolicy="no-referrer"
-              className="pge-hero-slide"
-              style={{ animationDelay: `${idx * 6}s` }}
+              className={`absolute inset-0 w-full h-full object-cover object-center transition-all duration-[1400ms] ease-out ${
+                isActive ? 'opacity-100 scale-100' : 'opacity-0 scale-105'
+              }`}
             />
-          ))}
-        </div>
+          );
+        })}
 
-        {/* Measured Deep Navy gradient scrim for crisp WCAG AA contrast */}
-        <div
-          aria-hidden="true"
-          className="absolute inset-0 bg-gradient-to-r from-[#0B1530]/92 via-[#0B1530]/66 to-[#0B1530]/28"
-        />
-        <div
-          aria-hidden="true"
-          className="absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-[#0B1530]/75 to-transparent"
-        />
+        {/* Deep navy left-to-right gradient scrim for crisp contrast & glowing villa on the right */}
+        <div className="absolute inset-0 bg-gradient-to-r from-[#050D26]/95 via-[#081536]/76 to-[#081536]/22" />
+        <div className="absolute inset-x-0 top-0 h-32 bg-gradient-to-b from-[#050D26]/80 to-transparent" />
+        <div className="absolute inset-x-0 bottom-0 h-44 bg-gradient-to-t from-[#050D26]/95 via-[#06102B]/72 to-transparent" />
+      </div>
 
-        <div className="relative z-10 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-14 sm:py-16">
-          <div className="max-w-2xl">
-            <motion.p
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.4 }}
-              className="text-xs sm:text-[13px] font-semibold uppercase tracking-[0.16em] text-[#93C5FD] mb-3"
+      {/* Top Brand Header (standalone cover only — no portal nav links) */}
+      <header className="relative z-10 max-w-7xl w-full mx-auto px-5 sm:px-8 lg:px-12 pt-6 sm:pt-8 flex items-center justify-between gap-4">
+        <div className="inline-flex items-center gap-3.5 sm:gap-4 min-w-0">
+          {/* Custom PGE Monogram + Electric Blue Arc */}
+          <div className="flex items-center shrink-0" aria-hidden="true">
+            <svg
+              width="92"
+              height="40"
+              viewBox="0 0 112 46"
+              fill="none"
+              xmlns="http://www.w3.org/2000/svg"
+              className="w-[74px] sm:w-[92px] h-auto"
             >
-              Ikeja, Lagos State · Phase 1, 2 &amp; 3
-            </motion.p>
-
-            <motion.h1
-              initial={{ opacity: 0, y: 14 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.48, delay: 0.08 }}
-              className="text-[clamp(2.15rem,4.6vw,3.65rem)] leading-[1.07] font-extrabold tracking-tight text-white"
-            >
-              Find Your Place.
-              <br />
-              <span className="text-[#60A5FA]">Build Your Future.</span>
-            </motion.h1>
-
-            <motion.p
-              initial={{ opacity: 0, y: 14 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.48, delay: 0.16 }}
-              className="mt-4 text-base sm:text-lg text-[#E2E8F0] leading-relaxed max-w-xl"
-            >
-              Discover premium homes, residential land, rentals and investment opportunities in Ikeja, Lagos.
-            </motion.p>
-
-            <motion.div
-              initial={{ opacity: 0, y: 14 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.48, delay: 0.24 }}
-              className="mt-8 flex flex-wrap items-center gap-3.5"
-            >
-              <button
-                type="button"
-                onClick={scrollToDiscovery}
-                className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-[#2F6BFF] text-white text-sm font-semibold shadow-[0_12px_28px_-10px_rgba(47,107,255,0.75)] hover:bg-[#1E56E0] hover:-translate-y-0.5 transition-all cursor-pointer whitespace-nowrap"
+              <text
+                x="4"
+                y="34"
+                fill="#FFFFFF"
+                fontFamily="Plus Jakarta Sans, sans-serif"
+                fontWeight="800"
+                fontSize="36"
+                letterSpacing="-1.5"
               >
-                Browse Properties
-                <ArrowRight className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => navigate('/contact')}
-                className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-white/14 backdrop-blur-md text-white border border-white/28 text-sm font-semibold hover:bg-white/22 hover:-translate-y-0.5 transition-all cursor-pointer whitespace-nowrap"
-              >
-                <Phone className="w-4 h-4 text-[#93C5FD]" />
-                Contact Us
-              </button>
-            </motion.div>
+                PGE
+              </text>
+              <path
+                d="M2 31C26 14 66 13 108 26"
+                stroke="#2F6BFF"
+                strokeWidth="3.2"
+                strokeLinecap="round"
+              />
+            </svg>
           </div>
-        </div>
-      </section>
-
-      {/* Immediate Property Discovery Section */}
-      <section
-        id="explore-properties"
-        className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-10 sm:pt-12 space-y-6"
-      >
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-          <div>
-            <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#0B1530]">
-              Explore Properties in Ikeja
-            </h2>
-            <p className="mt-1.5 text-sm sm:text-base text-[#667085]">
-              Find homes, land and investment opportunities.
+          <span className="h-9 sm:h-10 w-px bg-white/30 shrink-0" aria-hidden="true" />
+          <div className="leading-tight min-w-0">
+            <p className="font-[var(--font-display)] text-sm sm:text-lg font-bold tracking-tight text-white truncate">
+              Pinnacle Gardens Estate
+            </p>
+            <p className="text-[9.5px] sm:text-[11px] font-medium tracking-[0.26em] text-[#CBD5E1] uppercase mt-0.5 truncate">
+              Ikeja &middot; Lagos
             </p>
           </div>
-          <Link
-            to="/properties"
-            className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#2F6BFF] hover:text-[#1E56E0] whitespace-nowrap shrink-0"
-          >
-            View All Properties
-            <ArrowRight className="w-4 h-4" />
-          </Link>
         </div>
 
-        {/* Compact Search + Category Shortcuts Bar */}
-        <div className="pge-glass rounded-2xl p-4 sm:p-5 space-y-4">
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              fetchProperties();
-            }}
-            className="flex flex-col sm:flex-row gap-2.5"
-          >
-            <div className="flex-1 flex items-center gap-2.5 rounded-xl bg-white border border-[#DCE5F4] px-3.5 focus-within:border-[#2F6BFF] focus-within:ring-2 focus-within:ring-[#2F6BFF]/18 transition-all">
-              <Search className="w-4 h-4 text-[#667085] shrink-0" />
-              <input
-                type="text"
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-                placeholder="Search properties, phases, or locations..."
-                className="w-full py-2.5 text-sm text-[#172033] placeholder:text-[#98A2B3] bg-transparent focus:outline-none"
-              />
-            </div>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => setShowFilters((v) => !v)}
-                className={`inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  showFilters
-                    ? 'bg-[#EBF1FF] border-[#2F6BFF]/40 text-[#2F6BFF]'
-                    : 'bg-white border-[#DCE5F4] text-[#0B1530] hover:border-[#2F6BFF]/40'
-                }`}
-              >
-                <SlidersHorizontal className="w-3.5 h-3.5" />
-                Filters
-              </button>
-              <Button type="submit" size="md">
-                Search
-              </Button>
-            </div>
-          </form>
-
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setListingType('All')}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
-                  listingType === 'All'
-                    ? 'bg-[#0B1530] text-white'
-                    : 'bg-white border border-[#DCE5F4] text-[#475467] hover:text-[#0B1530] hover:border-[#2F6BFF]/40'
-                }`}
-              >
-                <Building2 className="w-3.5 h-3.5" />
-                All
-              </button>
-              {QUICK_CATEGORIES.map((cat) => {
-                const Icon = cat.icon;
-                const active = listingType === cat.id;
-                return (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    onClick={() => setListingType(cat.id)}
-                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
-                      active
-                        ? 'bg-[#2F6BFF] text-white shadow-[0_6px_16px_-10px_rgba(47,107,255,0.85)]'
-                        : 'bg-white border border-[#DCE5F4] text-[#475467] hover:text-[#0B1530] hover:border-[#2F6BFF]/40'
-                    }`}
-                  >
-                    <Icon className="w-3.5 h-3.5" />
-                    {cat.label}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="flex items-center gap-1.5 overflow-x-auto max-w-full">
-              {(['All', 'Phase 1', 'Phase 2', 'Phase 3'] as const).map((p) => (
-                <button
-                  key={p}
-                  type="button"
-                  onClick={() => setPhase(p)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                    phase === p
-                      ? 'bg-[#EBF1FF] text-[#1E56E0] font-semibold'
-                      : 'text-[#667085] hover:text-[#0B1530] hover:bg-white'
-                  }`}
-                >
-                  {p === 'All' ? 'All Phases' : p}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {showFilters && (
-            <div className="pt-4 border-t border-[rgba(47,107,255,0.12)] grid sm:grid-cols-3 gap-4 pge-fade-up">
-              <div>
-                <FieldLabel>Minimum Bedrooms</FieldLabel>
-                <SelectInput value={minBeds} onChange={(e) => setMinBeds(e.target.value)}>
-                  <option value="">Any</option>
-                  <option value="2">2+ Bedrooms</option>
-                  <option value="3">3+ Bedrooms</option>
-                  <option value="4">4+ Bedrooms</option>
-                  <option value="5">5+ Bedrooms</option>
-                </SelectInput>
-              </div>
-              <div>
-                <FieldLabel>Maximum Price (₦)</FieldLabel>
-                <SelectInput value={maxPrice} onChange={(e) => setMaxPrice(e.target.value)}>
-                  <option value="">No Maximum</option>
-                  <option value="80000000">Up to ₦80M</option>
-                  <option value="150000000">Up to ₦150M</option>
-                  <option value="250000000">Up to ₦250M</option>
-                  <option value="350000000">Up to ₦350M</option>
-                </SelectInput>
-              </div>
-              <div className="flex items-end">
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="w-full"
-                  onClick={() => {
-                    setQ('');
-                    setListingType('All');
-                    setPhase('All');
-                    setMinBeds('');
-                    setMaxPrice('');
-                  }}
-                >
-                  Reset Filters
-                </Button>
-              </div>
-            </div>
-          )}
+        <div className="hidden md:flex flex-col items-end shrink-0">
+          <span className="text-sm font-medium italic tracking-wide text-white/90">
+            Premium Living. Lasting Value.
+          </span>
+          <span className="mt-1.5 h-[2px] w-24 bg-[#2F6BFF]/85 rounded-full" aria-hidden="true" />
         </div>
+      </header>
 
-        {/* Live Property Cards Grid */}
-        {loading ? (
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
-            {Array.from({ length: 6 }).map((_, i) => (
-              <div key={i} className="pge-card overflow-hidden">
-                <div className="aspect-[4/3] pge-skeleton" />
-                <div className="p-5 space-y-3">
-                  <div className="h-3.5 w-1/3 rounded pge-skeleton" />
-                  <div className="h-5 w-4/5 rounded pge-skeleton" />
-                  <div className="h-6 w-2/5 rounded pge-skeleton" />
-                  <div className="h-9 w-full rounded-xl pge-skeleton mt-2" />
-                </div>
-              </div>
-            ))}
-          </div>
-        ) : error ? (
-          <div className="rounded-2xl bg-[#FEF3F2] border border-[#FECDCA] p-6 text-sm text-[#B42318]">
-            {error}
-          </div>
-        ) : properties.length === 0 ? (
-          <EmptyState
-            title="No matching properties found"
-            description="Try adjusting your search keyword, category, phase, or budget filter to view more listings."
-            action={
-              <Button
-                onClick={() => {
-                  setQ('');
-                  setListingType('All');
-                  setPhase('All');
-                  setMinBeds('');
-                  setMaxPrice('');
-                }}
-              >
-                Show All Properties
-              </Button>
-            }
-          />
-        ) : (
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
-            {properties.slice(0, 6).map((prop, idx) => (
-              <motion.article
-                key={prop.id}
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.28, delay: Math.min(idx * 0.04, 0.2) }}
-                className="group pge-card pge-card-hover overflow-hidden flex flex-col"
-              >
-                <Link
-                  to={`/properties/${prop.id}`}
-                  className="relative aspect-[4/3] overflow-hidden bg-[#E5ECF6] block"
-                >
-                  <SafeImage
-                    src={prop.images[0]}
-                    alt={prop.title}
-                    className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-                  />
-                  <span className="absolute top-3 left-3 px-2.5 py-1 rounded-lg bg-[#0B1530]/82 backdrop-blur-xs text-white text-[11px] font-semibold">
-                    {prop.listingType === 'Sale'
-                      ? 'For Sale'
-                      : prop.listingType === 'Rent'
-                        ? 'For Rent'
-                        : prop.listingType}
-                  </span>
-                </Link>
+      {/* Main Standalone Cover Hero Content */}
+      <main className="relative z-10 max-w-7xl w-full mx-auto px-5 sm:px-8 lg:px-12 py-10 sm:py-14 flex-1 flex items-center">
+        <div className="max-w-2xl">
+          <motion.h1
+            initial={{ opacity: 0, y: 18 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+            className="text-[clamp(2.35rem,5.4vw,4.35rem)] leading-[1.06] font-extrabold tracking-tight"
+          >
+            <span className="block text-white">Find Your Place.</span>
+            <span className="block text-[#3B82F6]">Build Your Future.</span>
+          </motion.h1>
 
-                <div className="p-5 flex-1 flex flex-col">
-                  <p className="text-xs font-medium text-[#667085] mb-1">
-                    {prop.propertyType} · {prop.phase}
-                  </p>
+          <motion.p
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.5, delay: 0.1, ease: [0.16, 1, 0.3, 1] }}
+            className="mt-5 text-base sm:text-lg lg:text-[19px] text-[#E2E8F0] leading-relaxed max-w-xl"
+          >
+            Discover premium homes, residential land, rentals and investment opportunities in Ikeja, Lagos.
+          </motion.p>
 
-                  <Link
-                    to={`/properties/${prop.id}`}
-                    className="text-base font-bold text-[#0B1530] hover:text-[#2F6BFF] transition-colors line-clamp-1"
-                  >
-                    {prop.title}
-                  </Link>
-
-                  <p className="mt-1 flex items-center gap-1.5 text-xs text-[#667085]">
-                    <MapPin className="w-3.5 h-3.5 text-[#2F6BFF] shrink-0" />
-                    <span className="truncate">{prop.location}</span>
-                  </p>
-
-                  <p className="mt-3.5 text-xl font-extrabold text-[#0B1530] tabular-nums tracking-tight">
-                    {formatNaira(prop.price)}
-                    {prop.pricePeriod === 'per year' && (
-                      <span className="text-xs font-medium text-[#667085]"> / year</span>
-                    )}
-                  </p>
-
-                  <div className="mt-3 pt-3 border-t border-[#EDF2F9] flex items-center gap-4 text-xs text-[#475467] tabular-nums">
-                    {prop.bedrooms != null && (
-                      <span className="inline-flex items-center gap-1">
-                        <BedDouble className="w-3.5 h-3.5 text-[#2F6BFF]" />
-                        {prop.bedrooms} Bed
-                      </span>
-                    )}
-                    {prop.bathrooms != null && (
-                      <span className="inline-flex items-center gap-1">
-                        <Bath className="w-3.5 h-3.5 text-[#2F6BFF]" />
-                        {prop.bathrooms} Bath
-                      </span>
-                    )}
-                    <span className="inline-flex items-center gap-1">
-                      <Maximize2 className="w-3.5 h-3.5 text-[#2F6BFF]" />
-                      {prop.plotSizeSqm} m²
-                    </span>
-                  </div>
-
-                  <div className="mt-auto pt-4 flex items-center gap-2.5">
-                    <Link
-                      to={`/properties/${prop.id}`}
-                      className="flex-1 inline-flex items-center justify-center px-3.5 py-2.5 rounded-xl border border-[rgba(47,107,255,0.2)] text-xs font-semibold text-[#0B1530] hover:border-[#2F6BFF] hover:text-[#2F6BFF] hover:bg-[#F3F6FC] transition-colors"
-                    >
-                      View Details
-                    </Link>
-                    <Button size="sm" className="flex-1 py-2.5" onClick={() => setEnquireProp(prop)}>
-                      Enquire
-                    </Button>
-                  </div>
-                </div>
-              </motion.article>
-            ))}
-          </div>
-        )}
-
-        {properties.length > 6 && (
-          <div className="text-center pt-2">
-            <Link
-              to="/properties"
-              className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-white border border-[rgba(47,107,255,0.22)] text-sm font-semibold text-[#0B1530] hover:border-[#2F6BFF] hover:text-[#2F6BFF] transition-colors shadow-xs"
+          <motion.div
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.5, delay: 0.2, ease: [0.16, 1, 0.3, 1] }}
+            className="mt-8 sm:mt-9 flex flex-col sm:flex-row sm:items-center gap-3.5 sm:gap-4"
+          >
+            <button
+              type="button"
+              onClick={() => navigate('/properties')}
+              className="inline-flex items-center justify-center gap-2.5 min-h-[50px] px-7 py-3 rounded-full bg-[#2F6BFF] hover:bg-[#1E56E0] text-white text-sm sm:text-[15px] font-semibold shadow-[0_14px_34px_-10px_rgba(47,107,255,0.85)] hover:-translate-y-0.5 transition-all cursor-pointer whitespace-nowrap"
             >
-              View All {properties.length} Properties
+              Let&apos;s Get Started
               <ArrowRight className="w-4 h-4" />
-            </Link>
-          </div>
-        )}
+            </button>
 
-        {/* Quiet Trust Band */}
-        <section className="pt-8 grid grid-cols-2 lg:grid-cols-4 gap-5 border-t border-[rgba(47,107,255,0.12)]">
-          {[
-            { icon: Home, title: 'Prime Ikeja Location', desc: 'Phase 1, Phase 2 & Phase 3' },
-            { icon: ShieldCheck, title: 'Structured Process', desc: 'Transparent documentation' },
-            { icon: TrendingUp, title: 'Smart Investments', desc: 'Long-term asset growth' },
-            { icon: Headphones, title: 'Dedicated Support', desc: 'Direct estate advisory' },
-          ].map((item) => {
+            <button
+              type="button"
+              onClick={() => navigate('/staff/login')}
+              className="inline-flex items-center justify-center gap-2.5 min-h-[50px] px-7 py-3 rounded-full bg-[#0B1530]/62 hover:bg-[#0B1530]/82 backdrop-blur-md text-white border border-white/38 hover:border-white/65 text-sm sm:text-[15px] font-medium hover:-translate-y-0.5 transition-all cursor-pointer whitespace-nowrap"
+            >
+              <Lock className="w-4 h-4 text-[#93C5FD]" />
+              Login &mdash; Administrative Use Only
+            </button>
+          </motion.div>
+        </div>
+      </main>
+
+      {/* Bottom Glass Trust Strip + Slide Indicators */}
+      <footer className="relative z-10 max-w-7xl w-full mx-auto px-5 sm:px-8 lg:px-12 pb-6 sm:pb-8 space-y-5">
+        <div className="border-t border-white/18 pt-5 grid grid-cols-2 lg:grid-cols-4 gap-x-6 gap-y-4 lg:divide-x lg:divide-white/20">
+          {TRUST_ITEMS.map((item, idx) => {
             const Icon = item.icon;
             return (
-              <div key={item.title} className="flex items-center gap-3.5">
-                <div className="w-10 h-10 rounded-xl bg-[#EBF1FF] text-[#2F6BFF] flex items-center justify-center shrink-0">
+              <div
+                key={item.label}
+                className={`flex items-center gap-3 ${idx > 0 ? 'lg:pl-6' : ''}`}
+              >
+                <div className="w-10 h-10 rounded-xl bg-white/10 backdrop-blur-sm border border-white/15 text-white flex items-center justify-center shrink-0">
                   <Icon className="w-5 h-5" />
                 </div>
-                <div className="min-w-0">
-                  <p className="text-sm font-bold text-[#0B1530] truncate">{item.title}</p>
-                  <p className="text-xs text-[#667085] truncate">{item.desc}</p>
-                </div>
+                <p className="text-xs sm:text-sm font-medium text-white/95 leading-snug">
+                  {item.label}
+                </p>
               </div>
             );
           })}
-        </section>
-      </section>
+        </div>
 
-      {/* Quick Enquiry Modal */}
-      <Modal
-        open={Boolean(enquireProp)}
-        onClose={() => setEnquireProp(null)}
-        title={enquireProp ? `Enquire About ${enquireProp.title}` : 'Property Enquiry'}
-        subtitle={enquireProp ? `${enquireProp.referenceCode} · ${enquireProp.phase}` : ''}
-      >
-        {enquireProp && enquireProp.listingType === 'Rent' ? (
-          <RentalEnquiryForm
-            property={enquireProp}
-            rentalDurations={config?.settings.rentalDurations}
-          />
-        ) : (
-          <PurchaseEnquiryWizard
-            property={enquireProp}
-            settings={config?.settings}
-            paymentPlans={config?.paymentPlans}
-          />
-        )}
-      </Modal>
-    </CustomerLayout>
+        {/* Interactive Slide Indicator Dots */}
+        <div className="flex items-center justify-center gap-2" role="tablist" aria-label="Cover showcase slides">
+          {COVER_SLIDES.map((slide, idx) => {
+            const active = idx === activeSlide;
+            return (
+              <button
+                key={slide.src}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                aria-label={`View slide ${idx + 1}`}
+                onClick={() => setActiveSlide(idx)}
+                className={`h-2 rounded-full transition-all duration-300 cursor-pointer ${
+                  active
+                    ? 'w-7 bg-[#2F6BFF]'
+                    : 'w-2.5 bg-white/35 hover:bg-white/60'
+                }`}
+              />
+            );
+          })}
+        </div>
+      </footer>
+    </div>
   );
 }

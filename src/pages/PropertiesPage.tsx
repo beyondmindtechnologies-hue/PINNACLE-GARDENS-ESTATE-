@@ -8,7 +8,28 @@ import { PurchaseEnquiryWizard, RentalEnquiryForm } from '../components/EnquiryW
 import { apiRequest } from '../lib/api.ts';
 import { formatNaira, type PropertyRecord, type PublicConfigResponse } from '../shared/types.ts';
 
-const BANNER_IMG = '/src/assets/images/prop_detached_duplex_1798451445249.jpg';
+const HERO_SLIDES = [
+  {
+    src: '/src/assets/images/prop_detached_duplex_1798451445249.jpg',
+    alt: 'Modern detached duplex at Pinnacle Gardens Estate',
+  },
+  {
+    src: '/src/assets/images/hero_estate_welcome_1798451445167.jpg',
+    alt: 'Pinnacle Gardens Estate residential boulevard',
+  },
+  {
+    src: '/src/assets/images/prop_modern_apartment_1798451445979.jpg',
+    alt: 'Contemporary apartments in Ikeja, Lagos',
+  },
+  {
+    src: '/src/assets/images/prop_semi_duplex_1798451446572.jpg',
+    alt: 'Semi-detached family homes in Ikeja',
+  },
+  {
+    src: '/src/assets/images/prop_residential_land_1798451446698.jpg',
+    alt: 'Serviced residential land plots',
+  },
+];
 
 export function PropertiesPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -80,27 +101,30 @@ export function PropertiesPage() {
 
   return (
     <CustomerLayout whatsappNumber={config?.settings.whatsappNumber}>
-      {/* Compact Property Hero Banner */}
+      {/* Short Rotating Property Hero Banner */}
       <section className="relative bg-[#0B1530] text-white overflow-hidden">
-        <img
-          src={BANNER_IMG}
-          alt="Pinnacle Gardens Estate homes"
-          referrerPolicy="no-referrer"
-          className="absolute inset-0 w-full h-full object-cover opacity-32"
-        />
+        <div className="absolute inset-0 overflow-hidden opacity-55" aria-hidden="true">
+          {HERO_SLIDES.map((slide, idx) => (
+            <img
+              key={slide.src}
+              src={slide.src}
+              alt={slide.alt}
+              referrerPolicy="no-referrer"
+              className="pge-hero-slide"
+              style={{ animationDelay: `${idx * 6}s` }}
+            />
+          ))}
+        </div>
         <div
           aria-hidden="true"
-          className="absolute inset-0 bg-gradient-to-r from-[#0B1530]/94 via-[#0B1530]/78 to-[#0B1530]/42"
+          className="absolute inset-0 bg-gradient-to-r from-[#0B1530]/92 via-[#0B1530]/76 to-[#0B1530]/44"
         />
-        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-12">
-          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#93C5FD] mb-2">
-            Pinnacle Gardens Estate
-          </p>
-          <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight max-w-2xl">
+        <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-11">
+          <h1 className="text-2xl sm:text-4xl font-extrabold tracking-tight max-w-2xl">
             Explore Properties in Ikeja
           </h1>
-          <p className="mt-2.5 text-sm sm:text-base text-[#E2E8F0] max-w-xl leading-relaxed">
-            Discover homes, serviced residential land, rentals and investment opportunities across Phase 1, Phase 2, and Phase 3.
+          <p className="mt-2 text-sm sm:text-base text-[#E2E8F0] max-w-xl">
+            Find homes, land and investment opportunities.
           </p>
 
           {/* Search bar querying live backend */}
