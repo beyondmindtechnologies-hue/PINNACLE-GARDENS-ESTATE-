@@ -44,11 +44,14 @@ import {
 import {
   checkSupabaseHealth,
   createPropertyVideoSignedUpload,
+  deletePropertyImageFromSupabase,
   deletePropertyVideoFromSupabase,
   deleteReportAttachmentFromSupabase,
   downloadReportAttachmentFromSupabase,
   ensureSupabaseBuckets,
   getSupabaseAdmin,
+  listSupabaseBucketFiles,
+  SUPABASE_PROPERTY_BUCKET,
   SUPABASE_PROPERTY_VIDEOS_BUCKET,
   uploadPropertyImageToSupabase,
   uploadReportAttachmentToSupabase,
@@ -2741,9 +2744,10 @@ app.post('/api/admin/leads/:id/assign', requireCeo, (req, res) => {
 const propertyVideoSchema = z.object({
   id: z.string().trim().min(1).max(80),
   source: z.enum(['upload', 'url']),
-  provider: z.enum(['youtube', 'vimeo', 'direct', 'supabase']),
+  provider: z.enum(['youtube', 'vimeo', 'direct', 'supabase', 'social']),
   url: z.string().trim().min(1).max(1000),
   title: z.string().trim().max(120).optional(),
+  platformName: z.string().trim().max(40).optional(),
   mimeType: z.string().trim().max(80).optional(),
   sizeBytes: z.number().min(0).max(MAX_PROPERTY_VIDEO_BYTES).optional(),
   storage: z.literal('supabase').optional(),
@@ -2788,6 +2792,7 @@ function sanitizePropertyVideos(
       provider: parsedUrl.provider,
       url: parsedUrl.normalizedUrl,
       title: v.title,
+      platformName: parsedUrl.platformName,
       createdAt: v.createdAt,
     });
   }
@@ -2863,6 +2868,231 @@ app.post('/api/admin/properties/upload-image', requireCeo, async (req, res) => {
       error: err instanceof Error ? err.message : 'Unable to save property image.',
     });
   }
+});
+
+// Delete an unreferenced uploaded property image from Supabase Storage (never deletes bundled /src/assets/images/*)
+app.delete('/api/admin/properties/image', requireCeo, async (req, res) => {
+  const schema = z.object({
+    url: z.string().trim().min(1).max(1000),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: 'Invalid image URL.' });
+    return;
+  }
+  const targetUrl = parsed.data.url;
+  if (targetUrl.startsWith('/src/assets/images/')) {
+    res.status(400).json({ error: 'Original bundled estate assets cannot be deleted from storage.' });
+    return;
+  }
+  const db = getDb();
+  const stillReferenced = db.properties.some((p) => (p.images || []).includes(targetUrl));
+  if (stillReferenced) {
+    res.status(409).json({
+      error: 'This image is still attached to a saved property. Save the property without it first before deleting the file.',
+    });
+    return;
+  }
+  // Extract flat filename strictly from Supabase public URL for property-images bucket
+  const marker = `/storage/v1/object/public/${SUPABASE_PROPERTY_BUCKET}/`;
+  const idx = targetUrl.indexOf(marker);
+  if (idx === -1) {
+    res.json({ ok: true, skipped: true });
+    return;
+  }
+  const storagePath = decodeURIComponent(targetUrl.slice(idx + marker.length).split('?')[0]);
+  if (!/^[a-f0-9]{24}\.(jpg|jpeg|png|webp)$/i.test(storagePath)) {
+    res.status(400).json({ error: 'Invalid Supabase image storage path.' });
+    return;
+  }
+  const removed = await deletePropertyImageFromSupabase(storagePath);
+  if (!removed.ok) {
+    res.status(502).json({ error: removed.error || 'Could not remove image from Supabase Storage.' });
+    return;
+  }
+  logAudit({
+    actorId: req.authUser!.id,
+    actorName: req.authUser!.fullName,
+    actorRole: 'ceo',
+    action: 'Property Image Deleted',
+    targetType: 'storage',
+    targetId: storagePath,
+    details: `Removed unreferenced image ${storagePath} from Supabase ${SUPABASE_PROPERTY_BUCKET} bucket.`,
+  });
+  saveDb();
+  res.json({ ok: true });
+});
+
+// Audit property images/videos against Supabase Storage buckets to detect manually deleted files
+app.get('/api/admin/storage/media-audit', requireCeo, async (_req, res) => {
+  const db = getDb();
+  const supabaseReady = Boolean(getSupabaseAdmin());
+  if (!supabaseReady) {
+    const missingLocal: Array<{ propertyId: string; referenceCode: string; kind: 'image'; url: string; reason: string }> = [];
+    for (const p of db.properties) {
+      for (const imgUrl of p.images || []) {
+        if (imgUrl.startsWith('/api/public/property-images/')) {
+          const fname = imgUrl.replace('/api/public/property-images/', '').split('?')[0];
+          const localPath = path.join(PROP_IMAGES_DIR, path.basename(fname));
+          if (!fs.existsSync(localPath)) {
+            missingLocal.push({
+              propertyId: p.id,
+              referenceCode: p.referenceCode,
+              kind: 'image',
+              url: imgUrl,
+              reason: 'Local upload file missing from disk (requires Supabase Storage).',
+            });
+          }
+        }
+      }
+    }
+    res.json({
+      supabaseConnected: false,
+      checkedBuckets: [],
+      missingItems: missingLocal,
+      message: 'Supabase Storage is not connected; checked local upload paths only.',
+    });
+    return;
+  }
+
+  const [imagesRes, videosRes] = await Promise.all([
+    listSupabaseBucketFiles(SUPABASE_PROPERTY_BUCKET),
+    listSupabaseBucketFiles(SUPABASE_PROPERTY_VIDEOS_BUCKET),
+  ]);
+  const missingItems: Array<{ propertyId: string; referenceCode: string; kind: 'image' | 'video'; url: string; reason: string }> = [];
+  const imgMarker = `/storage/v1/object/public/${SUPABASE_PROPERTY_BUCKET}/`;
+
+  for (const p of db.properties) {
+    for (const imgUrl of p.images || []) {
+      const mIdx = imgUrl.indexOf(imgMarker);
+      if (mIdx !== -1 && imagesRes.ok) {
+        const fname = decodeURIComponent(imgUrl.slice(mIdx + imgMarker.length).split('?')[0]);
+        if (!imagesRes.files.has(fname)) {
+          missingItems.push({
+            propertyId: p.id,
+            referenceCode: p.referenceCode,
+            kind: 'image',
+            url: imgUrl,
+            reason: `File "${fname}" not found in Supabase "${SUPABASE_PROPERTY_BUCKET}" bucket.`,
+          });
+        }
+      } else if (imgUrl.startsWith('/api/public/property-images/')) {
+        const fname = imgUrl.replace('/api/public/property-images/', '').split('?')[0];
+        const localPath = path.join(PROP_IMAGES_DIR, path.basename(fname));
+        if (!fs.existsSync(localPath)) {
+          missingItems.push({
+            propertyId: p.id,
+            referenceCode: p.referenceCode,
+            kind: 'image',
+            url: imgUrl,
+            reason: 'Legacy local upload file missing from disk.',
+          });
+        }
+      }
+    }
+    for (const v of p.videos || []) {
+      if (v.storage === 'supabase' && v.storagePath && videosRes.ok) {
+        if (!videosRes.files.has(v.storagePath)) {
+          missingItems.push({
+            propertyId: p.id,
+            referenceCode: p.referenceCode,
+            kind: 'video',
+            url: v.url,
+            reason: `File "${v.storagePath}" not found in Supabase "${SUPABASE_PROPERTY_VIDEOS_BUCKET}" bucket.`,
+          });
+        }
+      }
+    }
+  }
+
+  res.json({
+    supabaseConnected: true,
+    checkedBuckets: [
+      ...(imagesRes.ok ? [SUPABASE_PROPERTY_BUCKET] : []),
+      ...(videosRes.ok ? [SUPABASE_PROPERTY_VIDEOS_BUCKET] : []),
+    ],
+    missingItems,
+    message:
+      missingItems.length === 0
+        ? 'All tracked Supabase media files and legacy local uploads are present.'
+        : `Found ${missingItems.length} missing media reference(s) — review and replace or remove them.`,
+  });
+});
+
+// CEO-created inspection booking with duplicate guard
+app.post('/api/admin/inspections', requireCeo, (req, res) => {
+  const schema = z.object({
+    customerName: z.string().trim().min(2).max(120),
+    customerPhone: phoneSchema,
+    propertyId: z.string().trim().max(60).nullable().optional().default(null),
+    propertyTitle: z.string().trim().min(2).max(160),
+    phase: z.enum(['Phase 1', 'Phase 2', 'Phase 3', 'Other', 'Not Sure']).default('Phase 1'),
+    preferredDate: z.string().trim().min(8).max(30),
+    preferredTime: z.string().trim().min(2).max(30),
+    assignedStaffId: z.string().trim().max(60).nullable().optional().default(null),
+    status: z.enum(['Requested', 'Scheduled', 'Completed', 'Rescheduled', 'Cancelled']).default('Scheduled'),
+    outcomeNotes: z.string().trim().max(1000).optional().default(''),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid inspection details.' });
+    return;
+  }
+  const db = getDb();
+  const d = parsed.data;
+  const dup = db.inspections.find(
+    (i) =>
+      i.status !== 'Cancelled' &&
+      i.customerPhone.trim() === d.customerPhone.trim() &&
+      i.propertyTitle.trim().toLowerCase() === d.propertyTitle.trim().toLowerCase() &&
+      i.preferredDate === d.preferredDate &&
+      i.preferredTime === d.preferredTime
+  );
+  if (dup) {
+    res.status(409).json({
+      error: 'An active inspection booking already exists for this client, property, date, and time.',
+    });
+    return;
+  }
+  const now = new Date().toISOString();
+  const insp = {
+    id: genId('insp'),
+    leadId: null,
+    customerId: null,
+    customerName: d.customerName,
+    customerPhone: d.customerPhone,
+    propertyId: d.propertyId,
+    propertyTitle: d.propertyTitle,
+    phase: d.phase,
+    preferredDate: d.preferredDate,
+    preferredTime: d.preferredTime,
+    status: d.status,
+    assignedStaffId: d.assignedStaffId,
+    outcomeNotes: d.outcomeNotes,
+    createdAt: now,
+    updatedAt: now,
+  };
+  db.inspections.unshift(insp);
+  if (insp.assignedStaffId) {
+    pushNotification({
+      recipientRole: 'staff',
+      recipientUserId: insp.assignedStaffId,
+      title: 'Inspection Scheduled',
+      message: `Site inspection booked for ${insp.customerName} on ${insp.preferredDate} at ${insp.preferredTime}.`,
+      category: 'Inspection',
+    });
+  }
+  logAudit({
+    actorId: req.authUser!.id,
+    actorName: req.authUser!.fullName,
+    actorRole: 'ceo',
+    action: 'Inspection Created',
+    targetType: 'inspection',
+    targetId: insp.id,
+    details: `${insp.customerName} — ${insp.propertyTitle} (${insp.preferredDate} ${insp.preferredTime}, ${insp.status})`,
+  });
+  saveDb();
+  res.status(201).json({ inspection: insp });
 });
 
 app.post('/api/admin/properties/video-upload-url', requireCeo, async (req, res) => {

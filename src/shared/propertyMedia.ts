@@ -11,11 +11,12 @@ export const MAX_PROPERTY_VIDEO_BYTES = 50 * 1024 * 1024; // 50 MB
 export type ParsedVideoUrlResult =
   | {
       ok: true;
-      provider: 'youtube' | 'vimeo' | 'direct';
+      provider: 'youtube' | 'vimeo' | 'direct' | 'social';
       originalUrl: string;
       normalizedUrl: string;
       embedUrl?: string;
       thumbnailUrl?: string;
+      platformName?: string;
     }
   | {
       ok: false;
@@ -74,6 +75,26 @@ export function extractVimeoVideoId(url: URL): string | null {
     return null;
   }
   return /^\d{5,15}$/.test(candidate) ? candidate : null;
+}
+
+export function detectSocialVideoPlatform(url: URL): string | null {
+  const host = url.hostname.toLowerCase().replace(/^www\./, '').replace(/^m\./, '');
+  if (
+    (host === 'facebook.com' || host === 'fb.watch' || host === 'fb.com') &&
+    (host === 'fb.watch' || /\/(videos|reel|watch|share\/v)/i.test(url.pathname) || url.searchParams.has('v'))
+  ) {
+    return 'Facebook';
+  }
+  if (host === 'instagram.com' && /\/(reel|reels|p|tv)\//i.test(url.pathname)) {
+    return 'Instagram';
+  }
+  if (
+    (host === 'tiktok.com' || host === 'vm.tiktok.com' || host === 'vt.tiktok.com') &&
+    (host !== 'tiktok.com' || /\/(video|@[^/]+\/video)\//i.test(url.pathname))
+  ) {
+    return 'TikTok';
+  }
+  return null;
 }
 
 export function parseAndNormalizeVideoUrl(rawInput: string): ParsedVideoUrlResult {
@@ -140,9 +161,20 @@ export function parseAndNormalizeVideoUrl(rawInput: string): ParsedVideoUrlResul
     };
   }
 
+  const socialPlatform = detectSocialVideoPlatform(parsed);
+  if (socialPlatform) {
+    return {
+      ok: true,
+      provider: 'social',
+      originalUrl: trimmed,
+      normalizedUrl: parsed.toString(),
+      platformName: socialPlatform,
+    };
+  }
+
   return {
     ok: false,
-    error: 'Supported video links: YouTube, Vimeo, or a direct https:// link ending in .mp4, .webm, or .mov.',
+    error: 'Supported video links: YouTube, Vimeo, direct HTTPS .mp4/.webm/.mov links, or Facebook/Instagram/TikTok video links.',
   };
 }
 
@@ -164,10 +196,12 @@ export function validatePropertyImageUrl(raw: string): boolean {
 
 export function getVideoSourceLabel(video: {
   source: 'upload' | 'url';
-  provider: 'youtube' | 'vimeo' | 'direct' | 'supabase';
+  provider: 'youtube' | 'vimeo' | 'direct' | 'supabase' | 'social';
+  platformName?: string;
 }): string {
   if (video.source === 'upload' || video.provider === 'supabase') return 'Uploaded Video';
   if (video.provider === 'youtube') return 'YouTube URL';
   if (video.provider === 'vimeo') return 'Vimeo URL';
+  if (video.provider === 'social') return `${video.platformName || 'External'} Video Link`;
   return 'Direct Video URL';
 }

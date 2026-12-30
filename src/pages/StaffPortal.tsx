@@ -12,11 +12,11 @@ import {
   Eye,
   FilePlus2,
   FileText,
-  Inbox,
   KanbanSquare,
   LayoutDashboard,
   PlusCircle,
-  ShieldCheck,
+  RefreshCw,
+  Search,
   Trash2,
   User as UserIcon,
   Users,
@@ -31,6 +31,7 @@ import {
   AnimatedNumber,
   Button,
   EmptyState,
+  ErrorState,
   FieldLabel,
   KpiCard,
   Modal,
@@ -52,6 +53,8 @@ import {
   formatNaira,
   type EstatePhase,
   type FollowUpReportRecord,
+  type InspectionRecord,
+  type InspectionStatus,
   type LeadRecord,
   type LeadStage,
 } from '../shared/types.ts';
@@ -91,8 +94,17 @@ export function StaffPortal() {
   const [section, setSection] = useState<StaffSection>('dashboard');
   const [data, setData] = useState<WorkspacePayload | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [crmStageFilter, setCrmStageFilter] = useState<'All' | LeadStage>('All');
+  const [leadSearch, setLeadSearch] = useState('');
+  const [leadStageFilter, setLeadStageFilter] = useState<'All' | LeadStage>('All');
   const [reportFilter, setReportFilter] = useState<string>('All');
+  const [editingInspection, setEditingInspection] = useState<InspectionRecord | null>(null);
+  const [inspStatus, setInspStatus] = useState<InspectionStatus>('Scheduled');
+  const [inspDate, setInspDate] = useState('');
+  const [inspTime, setInspTime] = useState('');
+  const [inspNotes, setInspNotes] = useState('');
+  const [inspSaving, setInspSaving] = useState(false);
 
   // Modals
   const [selectedLead, setSelectedLead] = useState<LeadRecord | null>(null);
@@ -147,11 +159,14 @@ export function StaffPortal() {
 
   const loadWorkspace = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const res = await apiRequest<WorkspacePayload>('/api/workspace/bootstrap');
       setData(res);
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Unable to load workspace.', 'error');
+      const message = err instanceof Error ? err.message : 'Unable to load workspace.';
+      setLoadError(message);
+      notify(message, 'error');
     } finally {
       setLoading(false);
     }
@@ -182,12 +197,13 @@ export function StaffPortal() {
       totalLeads: leads.length,
       newLeads: leads.filter((l) => l.stage === 'New').length,
       inProgress: leads.filter((l) => ['Contacted', 'Inspection', 'Negotiation'].includes(l.stage)).length,
+      convertedLeads: leads.filter((l) => l.stage === 'Converted').length,
       dueToday: tasks.filter((t) => t.status === 'Open' && t.dueDate === today).length,
       overdue: tasks.filter((t) => t.status === 'Open' && t.dueDate < today).length,
       confirmedReports: reports.filter((r) => r.reviewStatus === 'Confirmed by CEO').length,
       pendingReports: reports.filter((r) => r.reviewStatus === 'Pending CEO Review').length,
       revisionReports: reports.filter((r) => r.reviewStatus === 'Requires Revision').length,
-      upcomingInspections: inspections.filter((i) => ['Requested', 'Scheduled'].includes(i.status)).length,
+      upcomingInspections: inspections.filter((i) => ['Requested', 'Scheduled', 'Rescheduled'].includes(i.status)).length,
       completedTasks: tasks.filter((t) => t.status === 'Completed').length,
     };
   }, [data, reports, today]);
@@ -196,27 +212,70 @@ export function StaffPortal() {
     (n) => user && !n.readByUserIds.includes(user.id)
   ).length;
 
+  const filteredLeads = useMemo(() => {
+    const q = leadSearch.trim().toLowerCase();
+    return (data?.leads || []).filter((l) => {
+      if (leadStageFilter !== 'All' && l.stage !== leadStageFilter) return false;
+      if (!q) return true;
+      return (
+        l.customerName.toLowerCase().includes(q) ||
+        l.customerPhone.toLowerCase().includes(q) ||
+        l.enquiryRef.toLowerCase().includes(q) ||
+        l.propertyCategory.toLowerCase().includes(q) ||
+        l.phase.toLowerCase().includes(q)
+      );
+    });
+  }, [data?.leads, leadSearch, leadStageFilter]);
+
   const navItems: SidebarNavItem[] = [
     { id: 'dashboard', label: 'Dashboard', icon: <LayoutDashboard className="w-4 h-4" /> },
     { id: 'leads', label: 'My Leads', icon: <Users className="w-4 h-4" />, badge: metrics.newLeads },
     { id: 'crm', label: 'CRM Pipeline', icon: <KanbanSquare className="w-4 h-4" /> },
-    { id: 'add-lead', label: 'Add Lead', icon: <PlusCircle className="w-4 h-4" /> },
-    { id: 'customers', label: 'My Customers', icon: <UserIcon className="w-4 h-4" /> },
+    { id: 'customers', label: 'Customers', icon: <UserIcon className="w-4 h-4" /> },
     {
       id: 'follow-up-reports',
-      label: 'Follow-up Reports',
+      label: 'Reports',
       icon: <FileText className="w-4 h-4" />,
       badge: metrics.revisionReports,
     },
-    { id: 'additional-reports', label: 'Additional Reports', icon: <FilePlus2 className="w-4 h-4" /> },
     { id: 'tasks', label: 'My Tasks', icon: <ClipboardList className="w-4 h-4" />, badge: metrics.overdue },
     { id: 'inspections', label: 'Inspections', icon: <Calendar className="w-4 h-4" /> },
-    { id: 'enquiries', label: 'Property Enquiries', icon: <Inbox className="w-4 h-4" /> },
-    { id: 'payments', label: 'Payments Recorded', icon: <CreditCard className="w-4 h-4" /> },
-    { id: 'activity', label: 'Activity History', icon: <Activity className="w-4 h-4" /> },
+    { id: 'payments', label: 'Payments', icon: <CreditCard className="w-4 h-4" /> },
     { id: 'notifications', label: 'Notifications', icon: <Bell className="w-4 h-4" />, badge: unreadNotifs },
-    { id: 'profile', label: 'Profile Settings', icon: <UserIcon className="w-4 h-4" /> },
+    { id: 'profile', label: 'Profile', icon: <UserIcon className="w-4 h-4" /> },
   ];
+
+  const openInspectionEditor = (insp: InspectionRecord) => {
+    setEditingInspection(insp);
+    setInspStatus(insp.status);
+    setInspDate(insp.preferredDate);
+    setInspTime(insp.preferredTime);
+    setInspNotes(insp.outcomeNotes || '');
+  };
+
+  const handleSaveInspection = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingInspection) return;
+    setInspSaving(true);
+    try {
+      await apiRequest(`/api/inspections/${editingInspection.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          status: inspStatus,
+          preferredDate: inspDate,
+          preferredTime: inspTime,
+          outcomeNotes: inspNotes,
+        }),
+      });
+      notify('Inspection updated.', 'success');
+      setEditingInspection(null);
+      await loadWorkspace();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Unable to update inspection.', 'error');
+    } finally {
+      setInspSaving(false);
+    }
+  };
 
   const handleCreateLead = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -432,10 +491,19 @@ export function StaffPortal() {
       title="Staff Workspace"
       subtitle={`Daily pipeline, follow-up reports, and tasks for ${user?.fullName || 'Staff Member'}`}
       items={navItems}
-      activeId={section}
+      activeId={section === 'additional-reports' ? 'follow-up-reports' : section === 'enquiries' ? 'leads' : section}
       onSelect={(item) => setSection(item.id as StaffSection)}
       headerActions={
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={loadWorkspace}
+            className="inline-flex items-center justify-center p-1.5 rounded-lg bg-[#F3F6FC] text-[#0B1530] border border-[#E5ECF6] hover:bg-[#EBF1FF] cursor-pointer"
+            aria-label="Refresh workspace"
+            title="Refresh workspace"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+          </button>
           <button
             type="button"
             onClick={() => setSection('notifications')}
@@ -452,16 +520,29 @@ export function StaffPortal() {
         </div>
       }
     >
-      {loading && !data ? (
-        <div className="h-64 rounded-2xl pge-skeleton border border-[rgba(47,107,255,0.14)]" />
+      {loadError && !data ? (
+        <ErrorState
+          title="Unable to load staff workspace"
+          message={loadError}
+          onRetry={loadWorkspace}
+        />
+      ) : loading && !data ? (
+        <div className="space-y-4">
+          <div className="h-28 rounded-2xl pge-skeleton border border-[#E5ECF6]" />
+          <div className="grid grid-cols-2 lg:grid-cols-3 gap-4">
+            {[1, 2, 3, 4, 5, 6].map((i) => (
+              <div key={i} className="h-24 rounded-2xl pge-skeleton border border-[#E5ECF6]" />
+            ))}
+          </div>
+        </div>
       ) : (
         <div className="space-y-6">
           {section === 'dashboard' && (
             <>
               {/* Staff Welcome Section */}
-              <div className="rounded-3xl bg-gradient-to-r from-[#0B1530] via-[#132247] to-[#1D3B8B] text-white p-5 sm:p-6 shadow-[0_16px_38px_-20px_rgba(11,21,48,0.5)] flex flex-wrap items-center justify-between gap-4">
+              <div className="rounded-2xl bg-[#0B1530] text-white p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4">
                 <div className="flex items-center gap-4 min-w-0">
-                  <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-[#2F6BFF]/25 border border-[#93C5FD]/40 flex items-center justify-center text-lg font-bold text-[#F3F6FC] shrink-0">
+                  <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl bg-[#2F6BFF]/25 border border-[#93C5FD]/35 flex items-center justify-center text-lg font-bold text-[#F3F6FC] shrink-0">
                     {getInitials(user?.fullName)}
                   </div>
                   <div className="min-w-0">
@@ -478,8 +559,16 @@ export function StaffPortal() {
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="px-3 py-1 rounded-lg bg-white/10 text-xs font-semibold text-[#F3F6FC]">
-                    {user?.employmentStatus || 'Active'}
+                    {metrics.convertedLeads} Converted
                   </span>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => setSection('activity')}
+                  >
+                    <Activity className="w-3.5 h-3.5" />
+                    Activity
+                  </Button>
                   <Button
                     size="sm"
                     variant="secondary"
@@ -510,58 +599,68 @@ export function StaffPortal() {
                 </div>
               )}
 
-              {/* 8 Live KPI Cards */}
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              {/* 6 Focused Clickable KPI Cards */}
+              <div className="grid grid-cols-2 lg:grid-cols-3 gap-4">
                 <KpiCard
                   label="My Total Leads"
                   value={<AnimatedNumber value={metrics.totalLeads} />}
+                  hint={`${metrics.convertedLeads} converted`}
                   icon={<Users className="w-5 h-5" />}
                   tone="emerald"
+                  onClick={() => {
+                    setLeadStageFilter('All');
+                    setSection('leads');
+                  }}
                 />
                 <KpiCard
                   label="New Leads"
                   value={<AnimatedNumber value={metrics.newLeads} />}
+                  hint="Ready for first contact"
                   icon={<PlusCircle className="w-5 h-5" />}
                   tone="blue"
+                  onClick={() => {
+                    setLeadStageFilter('New');
+                    setSection('leads');
+                  }}
                 />
                 <KpiCard
                   label="Leads in Progress"
                   value={<AnimatedNumber value={metrics.inProgress} />}
+                  hint="Contacted, inspection or negotiation"
                   icon={<KanbanSquare className="w-5 h-5" />}
                   tone="slate"
+                  onClick={() => setSection('crm')}
                 />
                 <KpiCard
-                  label="Follow-ups Due Today"
-                  value={<AnimatedNumber value={metrics.dueToday} />}
-                  icon={<ClipboardList className="w-5 h-5" />}
-                  tone="amber"
-                />
-                <KpiCard
-                  label="Overdue Follow-ups"
-                  value={<AnimatedNumber value={metrics.overdue} />}
+                  label="Due / Overdue Tasks"
+                  value={<AnimatedNumber value={metrics.dueToday + metrics.overdue} />}
+                  hint={metrics.overdue > 0 ? `${metrics.overdue} overdue` : `${metrics.completedTasks} completed`}
                   icon={<AlertTriangle className="w-5 h-5" />}
-                  tone="rose"
-                />
-                <KpiCard
-                  label="Confirmed Reports"
-                  value={<AnimatedNumber value={metrics.confirmedReports} />}
-                  hint="Verified by CEO"
-                  icon={<ShieldCheck className="w-5 h-5" />}
-                  tone="emerald"
-                />
-                <KpiCard
-                  label="Pending CEO Review"
-                  value={<AnimatedNumber value={metrics.pendingReports} />}
-                  hint={metrics.revisionReports > 0 ? `${metrics.revisionReports} need revision` : 'Awaiting approval'}
-                  icon={<Clock className="w-5 h-5" />}
-                  tone="amber"
+                  tone={metrics.overdue > 0 ? 'rose' : 'amber'}
+                  onClick={() => setSection('tasks')}
                 />
                 <KpiCard
                   label="Upcoming Inspections"
                   value={<AnimatedNumber value={metrics.upcomingInspections} />}
-                  hint={`${metrics.completedTasks} tasks completed`}
+                  hint="Assigned site visits"
                   icon={<Calendar className="w-5 h-5" />}
                   tone="blue"
+                  onClick={() => setSection('inspections')}
+                />
+                <KpiCard
+                  label="Pending Reports"
+                  value={<AnimatedNumber value={metrics.pendingReports} />}
+                  hint={
+                    metrics.revisionReports > 0
+                      ? `${metrics.revisionReports} need revision`
+                      : `${metrics.confirmedReports} confirmed by CEO`
+                  }
+                  icon={<Clock className="w-5 h-5" />}
+                  tone="amber"
+                  onClick={() => {
+                    setReportFilter(metrics.revisionReports > 0 ? 'Requires Revision' : 'Pending CEO Review');
+                    setSection('follow-up-reports');
+                  }}
                 />
               </div>
 
@@ -653,23 +752,59 @@ export function StaffPortal() {
           )}
 
           {(section === 'leads' || section === 'enquiries') && (
-            <section className="rounded-2xl bg-white border border-[#E2E8F0] overflow-hidden">
-              <div className="px-5 py-4 border-b border-[#E2E8F0] flex items-center justify-between gap-3 flex-wrap">
-                <div>
-                  <h2 className="text-[18px] font-semibold text-[#0F172A]">
-                    {section === 'enquiries' ? 'Assigned Property Enquiries' : 'My Leads'}
-                  </h2>
-                  <p className="text-xs text-[#64748B]">
-                    Open any lead to submit a Follow-up Report or add additional chronological updates.
-                  </p>
+            <section className="rounded-2xl bg-white border border-[#E5ECF6] overflow-hidden">
+              <div className="px-5 py-4 border-b border-[#E5ECF6] space-y-3">
+                <div className="flex items-center justify-between gap-3 flex-wrap">
+                  <div>
+                    <h2 className="text-[18px] font-semibold text-[#0F172A]">
+                      {section === 'enquiries' ? 'Assigned Property Enquiries' : 'My Leads'}
+                    </h2>
+                    <p className="text-xs text-[#64748B]">
+                      Showing {filteredLeads.length} of {(data?.leads || []).length} assigned leads. Open any lead to log updates or submit a report.
+                    </p>
+                  </div>
+                  <Button size="sm" onClick={() => setSection('add-lead')}>
+                    <PlusCircle className="w-3.5 h-3.5" />
+                    Add Lead
+                  </Button>
                 </div>
-                <Button size="sm" onClick={() => setSection('add-lead')}>
-                  Add Lead
-                </Button>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <div className="relative flex-1 min-w-[200px] max-w-sm">
+                    <Search className="w-4 h-4 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <TextInput
+                      value={leadSearch}
+                      onChange={(e) => setLeadSearch(e.target.value)}
+                      placeholder="Search name, phone, ref, or phase..."
+                      className="pl-9 py-2 text-xs"
+                    />
+                  </div>
+                  <SelectInput
+                    value={leadStageFilter}
+                    onChange={(e) => setLeadStageFilter(e.target.value as 'All' | LeadStage)}
+                    className="w-44 py-2 text-xs"
+                  >
+                    <option value="All">All Stages</option>
+                    {STAGES.map((st) => (
+                      <option key={st} value={st}>{st}</option>
+                    ))}
+                  </SelectInput>
+                  {(leadSearch || leadStageFilter !== 'All') && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => {
+                        setLeadSearch('');
+                        setLeadStageFilter('All');
+                      }}
+                    >
+                      Reset
+                    </Button>
+                  )}
+                </div>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-sm text-left">
-                  <thead className="bg-[#F3F6FC] text-xs text-[#64748B] border-b border-[#E2E8F0]">
+                  <thead className="bg-[#F3F6FC] text-xs text-[#64748B] border-b border-[#E5ECF6]">
                     <tr>
                       <th className="px-4 py-3 font-semibold">Ref</th>
                       <th className="px-4 py-3 font-semibold">Customer</th>
@@ -680,14 +815,16 @@ export function StaffPortal() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#F1F5F9]">
-                    {(data?.leads || []).length === 0 ? (
+                    {filteredLeads.length === 0 ? (
                       <tr>
                         <td colSpan={6} className="px-4 py-10 text-center text-sm text-[#64748B]">
-                          No leads assigned to you yet.
+                          {(data?.leads || []).length === 0
+                            ? 'No leads assigned to you yet.'
+                            : 'No leads match your current search or stage filter.'}
                         </td>
                       </tr>
                     ) : (
-                      (data?.leads || []).map((l) => {
+                      filteredLeads.map((l) => {
                         const count = reports.filter((r) => r.leadId === l.id).length;
                         return (
                           <tr key={l.id} className="hover:bg-[#F3F6FC]">
@@ -790,27 +927,53 @@ export function StaffPortal() {
           )}
 
           {(section === 'follow-up-reports' || section === 'additional-reports') && (
-            <section className="rounded-2xl bg-white border border-[#E2E8F0] overflow-hidden">
-              <div className="px-5 py-4 border-b border-[#E2E8F0] flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 className="text-[18px] font-semibold text-[#0F172A]">
-                    {section === 'additional-reports' ? 'Additional Follow-up Reports' : 'Follow-up Reports'}
-                  </h2>
-                  <p className="text-xs text-[#64748B]">
-                    Confirmed or retained reports are locked for record integrity. Pending and revision reports can be edited.
-                  </p>
+            <section className="rounded-2xl bg-white border border-[#E5ECF6] overflow-hidden">
+              <div className="px-5 py-4 border-b border-[#E5ECF6] space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-[18px] font-semibold text-[#0F172A]">
+                      {section === 'additional-reports' ? 'Additional Follow-up Reports' : 'Follow-up Reports'}
+                    </h2>
+                    <p className="text-xs text-[#64748B]">
+                      Confirmed or retained reports are locked for record integrity. Pending and revision reports can be edited.
+                    </p>
+                  </div>
+                  <SelectInput
+                    value={reportFilter}
+                    onChange={(e) => setReportFilter(e.target.value)}
+                    className="w-48 py-2 text-xs"
+                  >
+                    <option value="All">All Statuses</option>
+                    <option value="Pending CEO Review">Pending CEO Review</option>
+                    <option value="Confirmed by CEO">Confirmed by CEO</option>
+                    <option value="Requires Revision">Requires Revision</option>
+                    <option value="Retained">Retained</option>
+                  </SelectInput>
                 </div>
-                <SelectInput
-                  value={reportFilter}
-                  onChange={(e) => setReportFilter(e.target.value)}
-                  className="w-48 py-2 text-xs"
-                >
-                  <option value="All">All Statuses</option>
-                  <option value="Pending CEO Review">Pending CEO Review</option>
-                  <option value="Confirmed by CEO">Confirmed by CEO</option>
-                  <option value="Requires Revision">Requires Revision</option>
-                  <option value="Retained">Retained</option>
-                </SelectInput>
+                <div className="inline-flex rounded-lg bg-[#F3F6FC] p-1 border border-[#E5ECF6]">
+                  <button
+                    type="button"
+                    onClick={() => setSection('follow-up-reports')}
+                    className={`px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer transition-colors ${
+                      section === 'follow-up-reports'
+                        ? 'bg-white text-[#0B1530] border border-[#E5ECF6]'
+                        : 'text-[#64748B] hover:text-[#0B1530]'
+                    }`}
+                  >
+                    Follow-up Reports ({followUpReports.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSection('additional-reports')}
+                    className={`px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer transition-colors ${
+                      section === 'additional-reports'
+                        ? 'bg-white text-[#0B1530] border border-[#E5ECF6]'
+                        : 'text-[#64748B] hover:text-[#0B1530]'
+                    }`}
+                  >
+                    Additional Reports ({additionalReports.length})
+                  </button>
+                </div>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-sm text-left">
@@ -1120,42 +1283,65 @@ export function StaffPortal() {
           )}
 
           {section === 'inspections' && (
-            <section className="rounded-2xl bg-white border border-[#E2E8F0] overflow-hidden">
-              <div className="px-5 py-4 border-b border-[#E2E8F0]">
-                <h2 className="text-[18px] font-semibold text-[#0F172A]">Assigned Inspections</h2>
+            <section className="rounded-2xl bg-white border border-[#E5ECF6] overflow-hidden">
+              <div className="px-5 py-4 border-b border-[#E5ECF6] flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-[18px] font-semibold text-[#0F172A]">Assigned Inspections</h2>
+                  <p className="text-xs text-[#64748B]">
+                    Update status, reschedule details, or outcome notes for inspections assigned to you.
+                  </p>
+                </div>
+                <span className="text-xs font-semibold text-[#64748B] tabular-nums">
+                  {(data?.inspections || []).length} assigned
+                </span>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-sm text-left">
-                  <thead className="bg-[#F3F6FC] text-xs text-[#64748B] border-b border-[#E2E8F0]">
+                  <thead className="bg-[#F3F6FC] text-xs text-[#64748B] border-b border-[#E5ECF6]">
                     <tr>
-                      <th className="px-4 py-3">Client</th>
-                      <th className="px-4 py-3">Property</th>
-                      <th className="px-4 py-3">Date &amp; Time</th>
-                      <th className="px-4 py-3">Status</th>
+                      <th className="px-4 py-3 font-semibold">Client</th>
+                      <th className="px-4 py-3 font-semibold">Property</th>
+                      <th className="px-4 py-3 font-semibold">Date &amp; Time</th>
+                      <th className="px-4 py-3 font-semibold">Status</th>
+                      <th className="px-4 py-3 font-semibold">Notes</th>
+                      <th className="px-4 py-3 font-semibold text-right">Action</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#F1F5F9]">
                     {(data?.inspections || []).length === 0 ? (
                       <tr>
-                        <td colSpan={4} className="px-4 py-10 text-center text-sm text-[#64748B]">
+                        <td colSpan={6} className="px-4 py-10 text-center text-sm text-[#64748B]">
                           No inspections assigned to you yet.
                         </td>
                       </tr>
                     ) : (
                       (data?.inspections || []).map((i) => (
-                        <tr key={i.id}>
+                        <tr key={i.id} className="hover:bg-[#F3F6FC]">
                           <td className="px-4 py-3">
-                            <div className="font-semibold">{i.customerName}</div>
-                            <div className="text-xs text-[#64748B]">{i.customerPhone}</div>
+                            <div className="font-semibold text-[#0F172A]">{i.customerName}</div>
+                            <div className="text-xs text-[#64748B] tabular-nums">{i.customerPhone}</div>
                           </td>
-                          <td className="px-4 py-3 text-xs">
+                          <td className="px-4 py-3 text-xs text-[#334155]">
                             {i.propertyTitle} ({i.phase})
                           </td>
-                          <td className="px-4 py-3 text-xs tabular-nums">
+                          <td className="px-4 py-3 text-xs tabular-nums text-[#334155]">
                             {i.preferredDate} · {i.preferredTime}
                           </td>
                           <td className="px-4 py-3">
                             <StatusText status={i.status} />
+                          </td>
+                          <td className="px-4 py-3 text-xs text-[#64748B] max-w-[200px] truncate">
+                            {i.outcomeNotes || '—'}
+                          </td>
+                          <td className="px-4 py-3 text-right whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={() => openInspectionEditor(i)}
+                              className="inline-flex items-center gap-1 text-xs font-semibold text-[#2F6BFF] hover:underline cursor-pointer"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                              Update
+                            </button>
                           </td>
                         </tr>
                       ))
@@ -1657,6 +1843,72 @@ export function StaffPortal() {
           <div className="sm:col-span-2">
             <Button type="submit" className="w-full">
               Save Payment Record
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Update Assigned Inspection Modal */}
+      <Modal
+        open={Boolean(editingInspection)}
+        onClose={() => setEditingInspection(null)}
+        title="Update Inspection"
+        subtitle={
+          editingInspection
+            ? `${editingInspection.customerName} · ${editingInspection.propertyTitle}`
+            : ''
+        }
+        maxWidth="max-w-lg"
+      >
+        <form onSubmit={handleSaveInspection} className="space-y-4">
+          <div>
+            <FieldLabel required>Status</FieldLabel>
+            <SelectInput
+              value={inspStatus}
+              onChange={(e) => setInspStatus(e.target.value as InspectionStatus)}
+            >
+              <option value="Requested">Requested</option>
+              <option value="Scheduled">Scheduled</option>
+              <option value="Rescheduled">Rescheduled</option>
+              <option value="Completed">Completed</option>
+              <option value="Cancelled">Cancelled</option>
+            </SelectInput>
+          </div>
+          <div className="grid sm:grid-cols-2 gap-3">
+            <div>
+              <FieldLabel required>Inspection Date</FieldLabel>
+              <TextInput
+                type="date"
+                required
+                value={inspDate}
+                onChange={(e) => setInspDate(e.target.value)}
+              />
+            </div>
+            <div>
+              <FieldLabel required>Inspection Time</FieldLabel>
+              <TextInput
+                required
+                value={inspTime}
+                onChange={(e) => setInspTime(e.target.value)}
+                placeholder="10:00 AM"
+              />
+            </div>
+          </div>
+          <div>
+            <FieldLabel>Outcome / Site Visit Notes</FieldLabel>
+            <TextAreaInput
+              rows={3}
+              value={inspNotes}
+              onChange={(e) => setInspNotes(e.target.value)}
+              placeholder="Record attendance, client feedback, or reschedule reason..."
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button type="button" variant="outline" onClick={() => setEditingInspection(null)}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={inspSaving}>
+              {inspSaving ? 'Saving...' : 'Save Update'}
             </Button>
           </div>
         </form>

@@ -1,0 +1,857 @@
+﻿MASTER PROMPT — PINNACLE GARDENS ESTATE
+
+
+Complete Dashboard Redesign, Database Integration, Permanent Storage, Staff Management, Security and System Optimisation
+
+
+You are acting as a senior full-stack software engineer, SaaS product architect, UI/UX designer, Supabase specialist, database engineer and application security expert.
+
+
+Your task is to thoroughly audit, improve, repair and professionally optimise the existing PINNACLE GARDENS ESTATE real estate management web application.
+
+
+This is an existing project. Do not create a completely new application. Do not unnecessarily change the established branding, existing property listings, original images, website structure, business records or working features.
+
+
+The goal is to transform the existing application into a polished, reliable, secure and commercially viable real estate management platform suitable for real estate agencies.
+
+
+The application must have a well-designed public website, a powerful management/admin portal and a simple, efficient staff portal.
+
+
+---
+
+
+PHASE 1 — INSPECT THE EXISTING PROJECT
+
+
+Before modifying anything:
+
+
+1. Inspect the entire existing repository and its architecture.
+2. Identify the current frontend framework, backend, database configuration, authentication system, API routes, storage implementation and deployment configuration.
+3. Inspect the existing admin portal, staff portal, dashboard components, property management screens, lead management, inspections, reports and media management.
+4. Identify duplicated features, unnecessary UI elements, broken functionality, security problems, temporary storage and features that are overly complicated.
+5. Identify which existing features work correctly and preserve them.
+6. Determine whether the current database is Supabase or a temporary/local database.
+7. Identify all existing assets and property images that must be preserved.
+8. Prepare a minimal-change implementation plan.
+
+
+Do not stop after writing an audit report. Proceed with the actual implementation.
+
+
+Do not invent missing credentials. If a required secret, Supabase configuration or permission is unavailable, clearly identify the missing prerequisite and continue with the safe work that is possible.
+
+
+---
+
+
+PHASE 2 — PROFESSIONAL DASHBOARD REDESIGN
+
+
+Redesign the admin and staff dashboards to have a modern, premium, professional SaaS appearance.
+
+
+Design requirements:
+
+
+- Clean and elegant interface.
+- Professional real estate business aesthetic.
+- Consistent spacing, typography, colours, cards and buttons.
+- Responsive on desktop, tablets and mobile phones.
+- Proper sidebar navigation.
+- Functional navigation links.
+- Clear page hierarchy.
+- Readable tables.
+- Search, filters and pagination where useful.
+- Proper loading states.
+- Empty states.
+- Error states.
+- Confirmation dialogs for destructive operations.
+- Clear success and failure feedback.
+- Avoid excessive cards, unnecessary animations and decorative statistics.
+- Avoid cluttered dashboards.
+- Do not make the interface unnecessarily complicated.
+
+
+Retain the existing PINNACLE GARDENS ESTATE brand identity and branding assets.
+
+
+The dashboards must look like a genuine commercial software product, not a basic template.
+
+
+---
+
+
+PHASE 3 — MANAGEMENT / ADMIN PORTAL
+
+
+The management portal should provide authorised management personnel with an overview of the business.
+
+
+A. Dashboard
+
+
+Display useful, database-backed information:
+
+
+- Total active properties.
+- Total available properties.
+- Total enquiries/leads.
+- New leads requiring attention.
+- Leads currently being followed up.
+- Inspections scheduled.
+- Successful conversions.
+- Lost leads.
+- Staff overview.
+- Recent important activities.
+- Upcoming inspections.
+- Follow-up tasks requiring attention.
+
+
+Every displayed figure must come from actual database queries or properly calculated data.
+
+
+Do not hardcode statistics.
+
+
+Do not display fake performance figures.
+
+
+Do not create misleading charts using fabricated data.
+
+
+Dashboard cards should be clickable where it improves navigation to the corresponding records.
+
+
+B. Property Management
+
+
+Management should be able to:
+
+
+- Add properties.
+- Edit existing properties.
+- View property details.
+- Publish and unpublish properties.
+- Archive properties.
+- Manage property availability.
+- Manage property categories.
+- Manage property prices and descriptions.
+- Manage property locations.
+- Manage property images.
+- Manage property videos.
+- Replace individual images.
+- Delete individual images.
+- Replace or delete individual videos.
+- Preview media before saving.
+
+
+Use the existing property structure and preserve existing property records.
+
+
+Archiving a property must not automatically destroy its associated leads or historical records.
+
+
+C. Lead / CRM Management
+
+
+Implement a functional CRM workflow.
+
+
+Lead stages:
+
+
+New → Contacted → Inspection → Negotiation → Converted → Lost
+
+
+Management must be able to:
+
+
+- View all authorised leads.
+- Search leads.
+- Filter by lead status.
+- Filter by property.
+- Filter by assigned staff.
+- Filter by date.
+- Assign leads.
+- Reassign leads.
+- Review follow-up history.
+- View enquiry details.
+- Record notes.
+- Review lead activity.
+- Monitor lead progress.
+
+
+Lead records must persist in the database.
+
+
+Do not allow unauthorised staff to access leads belonging to other staff.
+
+
+D. Inspection Management
+
+
+Provide an inspection management module.
+
+
+Features:
+
+
+- Inspection booking records.
+- Property association.
+- Customer contact details.
+- Inspection date and time.
+- Assigned staff member.
+- Inspection status.
+- Rescheduling.
+- Cancellation.
+- Notes.
+- Upcoming inspection calendar.
+- Inspection history.
+
+
+Do not create duplicate inspection records during edits.
+
+
+E. Staff Management
+
+
+Management must be able to:
+
+
+- Create staff accounts.
+- Assign appropriate roles.
+- Send account activation invitations.
+- View staff accounts.
+- Activate or deactivate accounts.
+- Change authorised roles.
+- Assign staff to leads.
+- Review relevant staff activity.
+- View staff performance based on actual records.
+
+
+Staff account creation must use Supabase Auth or a properly configured secure authentication provider.
+
+
+Use Supabase email invitation or activation mechanisms where supported.
+
+
+Staff must be able to activate their accounts and securely set their passwords.
+
+
+Staff accounts must persist across browsers, devices, deployments and sessions according to the authentication configuration.
+
+
+Do not create staff accounts only in browser localStorage, project memory, temporary JSON files or AI Studio's local environment.
+
+
+Do not store passwords in plaintext.
+
+
+Never expose the Supabase service-role key to the browser.
+
+
+F. Reports
+
+
+Provide useful business reports:
+
+
+- Leads by status.
+- Leads by staff member.
+- Lead conversion performance.
+- Inspection activity.
+- Property enquiry performance.
+- Staff follow-up performance.
+- Date-based reporting.
+
+
+All reports must be derived from actual stored records.
+
+
+Avoid adding advanced analytics that do not provide clear business value.
+
+
+---
+
+
+PHASE 4 — STAFF PORTAL REDESIGN
+
+
+The staff portal should be simpler and easier to use than the management portal.
+
+
+Do not give staff unnecessary administrative controls.
+
+
+Staff Dashboard
+
+
+Display only information relevant to the logged-in staff member:
+
+
+- My assigned leads.
+- New leads assigned to me.
+- Leads requiring follow-up.
+- Upcoming inspections.
+- Leads in negotiation.
+- Converted leads.
+- Recent activities.
+- Tasks requiring attention.
+
+
+Use actual database records.
+
+
+Staff Lead Management
+
+
+Staff should be able to:
+
+
+- View leads assigned to them.
+- Open lead details.
+- Update lead status.
+- Record customer calls.
+- Add follow-up notes.
+- Schedule follow-ups.
+- View their own follow-up history.
+- Update inspection progress where authorised.
+
+
+Staff must not be able to:
+
+
+- View every business lead without permission.
+- Reassign leads to other staff without permission.
+- Create or manage staff accounts.
+- Access CEO-only settings.
+- Change security policies.
+- Access sensitive management reports without permission.
+
+
+Implement strict role-based access control.
+
+
+Do not rely on hiding buttons in the frontend as the only security mechanism.
+
+
+Enforce permissions on the backend and through Supabase Row Level Security.
+
+
+---
+
+
+PHASE 5 — PERMANENT DATABASE INTEGRATION
+
+
+This is one of the most important requirements.
+
+
+Connect the application properly to Supabase and ensure all business data persists.
+
+
+The following data must be stored persistently:
+
+
+- Properties.
+- Property descriptions.
+- Property prices.
+- Property availability.
+- Property categories.
+- Property media metadata.
+- Leads.
+- Lead statuses.
+- Lead assignments.
+- Customer enquiries.
+- Staff accounts.
+- Staff roles.
+- Inspection bookings.
+- Follow-up records.
+- Business activity logs.
+- Relevant application settings.
+
+
+Use a properly designed relational database structure.
+
+
+Use appropriate primary keys, foreign keys, timestamps, indexes and constraints.
+
+
+Avoid duplicated records.
+
+
+Use server-side database operations.
+
+
+Ensure that editing a record updates the correct record rather than creating duplicates.
+
+
+Ensure that data remains available after:
+
+
+- Refreshing the browser.
+- Logging out and logging back in.
+- Opening the application in another browser.
+- Opening the application on another device.
+- Redeploying the application.
+- Updating the application code.
+
+
+Do not use localStorage or sessionStorage as the primary business database.
+
+
+Do not use temporary serverless filesystem storage for permanent records.
+
+
+Do not use AI Studio's internal project storage as the production database.
+
+
+If the existing application uses temporary JSON files, migrate to Supabase carefully.
+
+
+Data Preservation
+
+
+Before any migration:
+
+
+1. Inspect existing data.
+2. Create a backup.
+3. Identify existing records and assets.
+4. Plan the migration.
+5. Preserve all existing property records.
+6. Preserve all original images.
+7. Preserve business history where applicable.
+8. Verify migrated data.
+
+
+Never silently overwrite the existing database.
+
+
+Never replace real records with sample data.
+
+
+Never reset the production database to make the application easier to build.
+
+
+---
+
+
+PHASE 6 — PERMANENT PROPERTY IMAGE AND VIDEO STORAGE
+
+
+The application must support reliable, permanent storage of uploaded property photos and videos.
+
+
+Use Supabase Storage for uploaded media.
+
+
+Use Supabase Database for property records and media metadata.
+
+
+Property Images
+
+
+When management uploads a new property image:
+
+
+1. Upload the image to the appropriate Supabase Storage bucket.
+2. Obtain its persistent storage reference.
+3. Store the associated metadata and property relationship in Supabase Database.
+4. Display the image from its persistent storage reference.
+5. Ensure the image remains accessible after refresh, logout, redeployment and use from another browser.
+
+
+Implement:
+
+
+- Image upload.
+- Image preview.
+- Individual image replacement.
+- Individual image deletion.
+- Image ordering.
+- Image association with properties.
+- Proper image fallback.
+- Upload progress.
+- Upload failure feedback.
+
+
+Do not store newly uploaded images only in temporary application memory.
+
+
+Do not store images as temporary base64 strings inside local JSON records.
+
+
+Property Videos
+
+
+Implement proper video management.
+
+
+Support direct video uploads such as:
+
+
+- MP4.
+- WebM.
+- MOV, where compatible.
+
+
+Use appropriate file size limits and validation.
+
+
+Store uploaded videos in Supabase Storage.
+
+
+Store the video references and metadata in Supabase Database.
+
+
+Support externally hosted videos through validated URLs, including appropriate links from commonly used video-hosting platforms.
+
+
+Support, where technically feasible:
+
+
+- YouTube.
+- Vimeo.
+- Facebook video.
+- Instagram video.
+- TikTok video.
+- Direct HTTPS video links.
+- Other legitimate video-hosting platforms.
+
+
+Do not falsely claim that every social media URL can be directly embedded.
+
+
+Implement a secure, reliable video preview mechanism and graceful fallback for unsupported links.
+
+
+Media Deletion
+
+
+Management must be able to delete individual uploaded images and videos from the portal.
+
+
+When deleting an uploaded media file:
+
+
+1. Confirm the deletion with the user.
+2. Remove the file from Supabase Storage.
+3. Remove or update its associated database metadata.
+4. Ensure the deleted file is no longer referenced by the property.
+5. Refresh the UI appropriately.
+6. Handle failures without creating inconsistent records.
+
+
+Deleting an image or video must not automatically delete the property itself.
+
+
+For external video URLs, remove the reference from the application database; do not attempt to delete media from the external platform.
+
+
+Direct Supabase Storage Management
+
+
+Management must also be able to delete uploaded media directly from Supabase Storage when storage capacity is running low.
+
+
+Ensure the database and application handle these situations safely.
+
+
+Where a file has been manually deleted from Storage, detect missing files where practical and display a clear fallback instead of a broken media element.
+
+
+Do not pretend a file is permanently available when it has been deleted from Storage.
+
+
+Original Assets Preservation
+
+
+The existing original property images and visual assets must remain intact.
+
+
+Do not replace original images with generated placeholders.
+
+
+Do not remove original assets during code updates.
+
+
+Do not change original image paths unnecessarily.
+
+
+Do not overwrite existing media simply because a new implementation has a different asset structure.
+
+
+The new uploaded media must be permanent, while existing bundled assets must continue working.
+
+
+---
+
+
+PHASE 7 — SECURITY AND AUTHENTICATION
+
+
+Implement proper application security.
+
+
+Requirements:
+
+
+- Secure Supabase authentication.
+- Proper session handling.
+- Role-based access control.
+- Row Level Security policies.
+- Secure server-side operations.
+- Protected admin routes.
+- Protected staff routes.
+- Secure account activation.
+- Secure password handling.
+- Secure file uploads.
+- File type validation.
+- File size validation.
+- Input validation.
+- Protection against unauthorised database access.
+- Proper error handling.
+- Audit logging for sensitive management operations.
+
+
+Use roles such as:
+
+
+CEO / Super Admin
+Management / Admin
+Staff
+
+
+Only authorised management personnel should be able to create staff accounts.
+
+
+Staff must only access data permitted by their role.
+
+
+Do not expose privileged credentials in frontend code.
+
+
+Do not hardcode secrets in source files.
+
+
+Do not create permissive RLS policies that allow unrestricted access to all records.
+
+
+Do not disable security protections merely to make the application work.
+
+
+---
+
+
+PHASE 8 — REMOVE UNNECESSARY COMPLEXITY
+
+
+Review the existing portal and remove or simplify features that do not provide clear business value.
+
+
+Keep the application focused on:
+
+
+- Property management.
+- Enquiry management.
+- CRM.
+- Lead assignment.
+- Follow-ups.
+- Inspections.
+- Staff management.
+- Reports.
+- Media management.
+- Security.
+- Reliable storage.
+
+
+Simplify:
+
+
+- Excessive dashboard statistics.
+- Redundant cards.
+- Confusing navigation.
+- Unnecessary charts.
+- Duplicated management functions.
+- Decorative features without business value.
+- Overly complex staff interfaces.
+
+
+Do not remove essential security features, business records, historical records or functionality without a clear reason.
+
+
+Do not add AI features merely for marketing purposes.
+
+
+---
+
+
+PHASE 9 — QUALITY ASSURANCE
+
+
+After implementation:
+
+
+1. Run the production build.
+2. Run TypeScript checks.
+3. Run available automated tests.
+4. Verify database integration.
+5. Verify authentication.
+6. Verify role permissions.
+7. Verify the staff portal.
+8. Verify the management portal.
+9. Verify property CRUD operations.
+10. Verify lead creation and assignment.
+11. Verify lead status updates.
+12. Verify inspection bookings.
+13. Verify uploaded image persistence.
+14. Verify uploaded video persistence.
+15. Verify media deletion.
+16. Verify the application works on mobile.
+17. Verify original assets are still intact.
+18. Verify no critical console errors.
+19. Verify no broken navigation.
+20. Verify that existing records have not been overwritten.
+
+
+Use realistic test scenarios.
+
+
+Do not use real customer information in test records.
+
+
+If testing against production data, do not perform destructive tests.
+
+
+Do not claim that a feature has been tested unless it has actually been tested.
+
+
+Clearly distinguish:
+
+
+- Locally tested.
+- Preview deployment tested.
+- Production tested.
+- Not tested because credentials or access were unavailable.
+
+
+---
+
+
+PHASE 10 — GITHUB AND DEPLOYMENT SAFETY
+
+
+The existing project must be preserved.
+
+
+GitHub is the source of truth for application code.
+
+
+Supabase is the source of truth for persistent business data and uploaded media.
+
+
+Do not replace the repository with a new project.
+
+
+Do not delete existing assets.
+
+
+Do not overwrite existing business data.
+
+
+Do not reset the production database.
+
+
+Do not force-push over existing Git history.
+
+
+Do not commit secrets.
+
+
+Use a separate feature branch for the improvements.
+
+
+Make minimal, deliberate code changes.
+
+
+Before committing or merging, inspect the complete change list.
+
+
+Preserve unrelated files.
+
+
+Do not deploy directly to production without explicit approval.
+
+
+Prepare a Vercel Preview deployment first, if deployment access is available.
+
+
+If Vercel credentials or access are unavailable, provide the exact deployment instructions and required environment variables.
+
+
+Production deployment must only occur after successful verification and approval.
+
+
+---
+
+
+PHASE 11 — FINAL REPORT
+
+
+After completing the work, provide a clear report containing:
+
+
+1. What was improved.
+2. What was removed or simplified.
+3. What was retained.
+4. What was added.
+5. Database changes.
+6. Supabase Storage configuration.
+7. Staff account activation configuration.
+8. Security improvements.
+9. Tests performed and their actual results.
+10. Any remaining issues.
+11. Any credentials or configuration required from the owner.
+12. Files changed.
+13. Confirmation of whether existing records and assets were preserved.
+14. Whether a Preview deployment was created.
+15. Whether production deployment remains pending.
+
+
+Do not merely describe the intended implementation.
+
+
+Implement the changes in the existing project wherever access and credentials permit.
+
+
+---
+
+
+FINAL PRODUCT STANDARD
+
+
+The final result must be:
+
+
+- Professional.
+- Premium.
+- Secure.
+- Responsive.
+- Reliable.
+- Database-backed.
+- Easy to understand.
+- Easy for staff to use.
+- Easy for management to control.
+- Suitable for real estate agencies.
+- Maintainable.
+- Commercially credible.
+
+
+Prioritise reliability, business value, data integrity and user experience over unnecessary complexity.
+
+
+IMPORTANT: Preserve the existing PINNACLE GARDENS ESTATE project, original assets, existing records, business data and working functionality. Improve the application through controlled, minimal changes. Never silently overwrite, reset, delete or replace existing project data.

@@ -339,6 +339,41 @@ export async function createPropertyVideoSignedUpload(
   };
 }
 
+export async function deletePropertyImageFromSupabase(
+  storagePath: string
+): Promise<{ ok: boolean; error?: string }> {
+  const client = getSupabaseAdmin();
+  if (!client) return { ok: false, error: 'Supabase Storage is not configured.' };
+  const { error } = await client.storage
+    .from(SUPABASE_PROPERTY_BUCKET)
+    .remove([storagePath]);
+  if (error) return { ok: false, error: error.message };
+  return { ok: true };
+}
+
+export async function listSupabaseBucketFiles(
+  bucket: string
+): Promise<{ ok: true; files: Set<string> } | { ok: false; error: string }> {
+  const client = getSupabaseAdmin();
+  if (!client) return { ok: false, error: 'Supabase Storage is not configured.' };
+  const names = new Set<string>();
+  const pageSize = 1000;
+  let offset = 0;
+  for (let page = 0; page < 10; page += 1) {
+    const { data, error } = await client.storage
+      .from(bucket)
+      .list('', { limit: pageSize, offset });
+    if (error) return { ok: false, error: error.message };
+    if (!data || data.length === 0) break;
+    for (const item of data) {
+      if (item.name) names.add(item.name);
+    }
+    if (data.length < pageSize) break;
+    offset += pageSize;
+  }
+  return { ok: true, files: names };
+}
+
 export async function deletePropertyVideoFromSupabase(
   storagePath: string
 ): Promise<{ ok: boolean; error?: string }> {

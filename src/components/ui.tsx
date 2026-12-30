@@ -349,18 +349,44 @@ export function AnimatedNumber({ value, prefix = '', suffix = '' }: { value: num
   );
 }
 
+export function ErrorState({
+  title = 'Something went wrong',
+  message,
+  onRetry,
+}: {
+  title?: string;
+  message: string;
+  onRetry?: () => void;
+}) {
+  return (
+    <div className="flex flex-col items-center justify-center text-center py-10 px-6 rounded-2xl border border-[#FECDCA] bg-[#FEF3F2]">
+      <h3 className="text-base font-semibold text-[#B42318]">{title}</h3>
+      <p className="mt-1 text-sm text-[#7A271A] max-w-md">{message}</p>
+      {onRetry && (
+        <div className="mt-4">
+          <Button size="sm" variant="outline" onClick={onRetry}>
+            Try Again
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function KpiCard({
   label,
   value,
   hint,
   icon,
   tone = 'blue',
+  onClick,
 }: {
   label: string;
   value: React.ReactNode;
   hint?: string;
   icon: React.ReactNode;
   tone?: 'emerald' | 'blue' | 'navy' | 'amber' | 'rose' | 'slate';
+  onClick?: () => void;
 }) {
   const iconBg = {
     blue: 'bg-[#EBF1FF] text-[#2F6BFF]',
@@ -371,20 +397,36 @@ export function KpiCard({
     slate: 'bg-[#F2F4F7] text-[#344054]',
   }[tone];
 
-  return (
-    <div className="rounded-2xl bg-white border border-[rgba(47,107,255,0.14)] shadow-[0_8px_24px_-16px_rgba(11,21,48,0.18)] p-5 transition-all duration-150 hover:-translate-y-0.5 hover:shadow-[0_14px_30px_-16px_rgba(11,21,48,0.22)]">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-xs sm:text-[13px] font-medium text-[#667085] truncate">{label}</p>
-          <p className="mt-2 text-2xl font-bold text-[#0B1530] tabular-nums tracking-tight">
-            {value}
-          </p>
-          {hint && <p className="mt-1 text-xs sm:text-[13px] text-[#667085]">{hint}</p>}
-        </div>
-        <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${iconBg}`}>
-          {icon}
-        </div>
+  const inner = (
+    <div className="flex items-start justify-between gap-3 w-full text-left">
+      <div className="min-w-0">
+        <p className="text-xs sm:text-[13px] font-medium text-[#667085] truncate">{label}</p>
+        <p className="mt-1.5 text-2xl font-bold text-[#0B1530] tabular-nums tracking-tight">
+          {value}
+        </p>
+        {hint && <p className="mt-1 text-xs text-[#667085] truncate">{hint}</p>}
       </div>
+      <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${iconBg}`}>
+        {icon}
+      </div>
+    </div>
+  );
+
+  if (onClick) {
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        className="w-full rounded-2xl bg-white border border-[#E5ECF6] p-4 sm:p-5 transition-colors duration-150 hover:border-[#2F6BFF]/45 hover:bg-[#F8FAFF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2F6BFF]/35 cursor-pointer"
+      >
+        {inner}
+      </button>
+    );
+  }
+
+  return (
+    <div className="rounded-2xl bg-white border border-[#E5ECF6] p-4 sm:p-5">
+      {inner}
     </div>
   );
 }

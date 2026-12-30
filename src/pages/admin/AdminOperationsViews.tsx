@@ -1,5 +1,5 @@
-import React, { useRef, useState } from 'react';
-import { ImagePlus, Link2, Plus, RefreshCw, Star, Trash2, Upload, Video, X } from 'lucide-react';
+import React, { useMemo, useRef, useState } from 'react';
+import { Archive, ArrowLeft, ArrowRight, ImagePlus, Link2, Plus, RefreshCw, Search, ShieldCheck, Star, Trash2, Upload, Video, X } from 'lucide-react';
 import {
   Button,
   EmptyState,
@@ -69,11 +69,23 @@ export function AdminPropertiesView({ data, onRefresh }: { data: WorkspacePayloa
   const [videoUrlInput, setVideoUrlInput] = useState('');
   const [videoTitleInput, setVideoTitleInput] = useState('');
   const [uploadingVideo, setUploadingVideo] = useState(false);
+  const [videoUploadPct, setVideoUploadPct] = useState<number | null>(null);
   const [videoError, setVideoError] = useState('');
   const [replaceImageIdx, setReplaceImageIdx] = useState<number | null>(null);
   const [presetToAdd, setPresetToAdd] = useState('');
   const [uploadingImages, setUploadingImages] = useState(false);
   const [uploadError, setUploadError] = useState('');
+  const [searchQ, setSearchQ] = useState('');
+  const [statusFilter, setStatusFilter] = useState('All');
+  const [categoryFilter, setCategoryFilter] = useState('All');
+  const [auditBusy, setAuditBusy] = useState(false);
+  const [auditModalOpen, setAuditModalOpen] = useState(false);
+  const [auditResult, setAuditResult] = useState<{
+    supabaseConnected: boolean;
+    checkedBuckets: string[];
+    missingItems: Array<{ propertyId: string; referenceCode: string; kind: 'image' | 'video'; url: string; reason: string }>;
+    message: string;
+  } | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const replaceFileInputRef = useRef<HTMLInputElement | null>(null);
   const videoFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -223,6 +235,7 @@ export function AdminPropertiesView({ data, onRefresh }: { data: WorkspacePayloa
       provider: parsed.provider,
       url: parsed.normalizedUrl,
       title: videoTitleInput.trim() || `${title.trim() || 'Property'} Video Tour`,
+      platformName: parsed.platformName,
       createdAt: new Date().toISOString(),
     };
     setVideos((prev) => [...prev, item]);
@@ -254,6 +267,7 @@ export function AdminPropertiesView({ data, onRefresh }: { data: WorkspacePayloa
     }
 
     setUploadingVideo(true);
+    setVideoUploadPct(0);
     try {
       const signed = await apiRequest<{
         ok: boolean;
@@ -270,19 +284,28 @@ export function AdminPropertiesView({ data, onRefresh }: { data: WorkspacePayloa
         }),
       });
 
-      const putRes = await fetch(signed.signedUrl, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': expectedMime,
-          'cache-control': 'max-age=3600',
-          'x-upsert': 'false',
-        },
-        body: file,
+      await new Promise<void>((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('PUT', signed.signedUrl, true);
+        xhr.setRequestHeader('Content-Type', expectedMime);
+        xhr.setRequestHeader('cache-control', 'max-age=3600');
+        xhr.setRequestHeader('x-upsert', 'false');
+        xhr.upload.onprogress = (ev) => {
+          if (ev.lengthComputable) {
+            setVideoUploadPct(Math.round((ev.loaded / ev.total) * 100));
+          }
+        };
+        xhr.onload = () => {
+          if (xhr.status >= 200 && xhr.status < 300) {
+            setVideoUploadPct(100);
+            resolve();
+          } else {
+            reject(new Error(`Direct upload to storage failed (${xhr.status}). Check Supabase Storage permissions and try again.`));
+          }
+        };
+        xhr.onerror = () => reject(new Error('Network error while uploading video to Supabase Storage.'));
+        xhr.send(file);
       });
-
-      if (!putRes.ok) {
-        throw new Error(`Direct upload to storage failed (${putRes.status}). Check Supabase Storage permissions and try again.`);
-      }
 
       const item: PropertyVideoItem = {
         id: `vid-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -305,16 +328,28 @@ export function AdminPropertiesView({ data, onRefresh }: { data: WorkspacePayloa
       notify(msg, 'error');
     } finally {
       setUploadingVideo(false);
+      setVideoUploadPct(null);
       if (videoFileInputRef.current) videoFileInputRef.current.value = '';
     }
   };
 
-  const removeVideo = (index: number) => {
+  const removeVideo = async (index: number) => {
     const target = videos[index];
+    if (!target) return;
+    const ok = await confirm({
+      title: 'Remove property video?',
+      message:
+        target.source === 'upload'
+          ? 'This removes the video from this listing. Newly uploaded unsaved files are also removed from Supabase Storage.'
+          : 'This removes the external video link from this listing (it will not delete the video from the external platform).',
+      confirmLabel: 'Remove Video',
+      destructive: true,
+    });
+    if (!ok) return;
     setVideos((prev) => prev.filter((_, i) => i !== index));
     // Clean up only newly uploaded unsaved files; saved references stay untouched until property save
-    const savedOnProperty = (editing?.videos || []).some((v) => v.storagePath === target?.storagePath);
-    if (target?.storagePath && !savedOnProperty) {
+    const savedOnProperty = (editing?.videos || []).some((v) => v.storagePath === target.storagePath);
+    if (target.storagePath && !savedOnProperty) {
       void apiRequest('/api/admin/properties/video', {
         method: 'DELETE',
         body: JSON.stringify({ storagePath: target.storagePath }),
@@ -338,8 +373,39 @@ export function AdminPropertiesView({ data, onRefresh }: { data: WorkspacePayloa
     });
   };
 
-  const removeImage = (index: number) => {
+  const moveImage = (index: number, direction: -1 | 1) => {
+    const targetIdx = index + direction;
+    setImages((prev) => {
+      if (targetIdx < 0 || targetIdx >= prev.length) return prev;
+      const next = [...prev];
+      const tmp = next[index];
+      next[index] = next[targetIdx];
+      next[targetIdx] = tmp;
+      return next;
+    });
+  };
+
+  const removeImage = async (index: number) => {
+    const targetUrl = images[index];
+    if (!targetUrl) return;
+    const isBundled = targetUrl.startsWith('/src/assets/images/');
+    const ok = await confirm({
+      title: `Remove image ${index + 1}?`,
+      message: isBundled
+        ? 'Removes this photo from the listing only. Original estate asset files remain preserved.'
+        : 'Removes this photo from the listing. If it is an unsaved upload, its storage file will also be cleaned up.',
+      confirmLabel: 'Remove Image',
+      destructive: true,
+    });
+    if (!ok) return;
     setImages((prev) => prev.filter((_, i) => i !== index));
+    const savedOnProperty = (editing?.images || []).includes(targetUrl);
+    if (!isBundled && !savedOnProperty && targetUrl.includes('/storage/v1/object/public/property-images/')) {
+      void apiRequest('/api/admin/properties/image', {
+        method: 'DELETE',
+        body: JSON.stringify({ url: targetUrl }),
+      }).catch(() => {});
+    }
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -404,57 +470,182 @@ export function AdminPropertiesView({ data, onRefresh }: { data: WorkspacePayloa
     }
   };
 
+  const toggleArchiveOrPublish = async (p: PropertyRecord) => {
+    const nextStatus: PropertyStatus = p.availability === 'Archived' ? 'Published' : 'Archived';
+    if (nextStatus === 'Archived') {
+      const ok = await confirm({
+        title: `Archive ${p.title}?`,
+        message: 'Hides this property from the public website while preserving all associated leads and history.',
+        confirmLabel: 'Archive Property',
+      });
+      if (!ok) return;
+    }
+    try {
+      await apiRequest(`/api/admin/properties/${p.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ availability: nextStatus }),
+      });
+      notify(`${p.referenceCode} marked ${nextStatus}.`, 'success');
+      await onRefresh();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Status update failed.', 'error');
+    }
+  };
+
+  const runMediaAudit = async () => {
+    setAuditBusy(true);
+    try {
+      const res = await apiRequest<{
+        supabaseConnected: boolean;
+        checkedBuckets: string[];
+        missingItems: Array<{ propertyId: string; referenceCode: string; kind: 'image' | 'video'; url: string; reason: string }>;
+        message: string;
+      }>('/api/admin/storage/media-audit');
+      setAuditResult(res);
+      setAuditModalOpen(true);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Unable to audit storage media.', 'error');
+    } finally {
+      setAuditBusy(false);
+    }
+  };
+
+  const filteredProperties = useMemo(() => {
+    const q = searchQ.trim().toLowerCase();
+    return data.properties.filter((p) => {
+      if (statusFilter !== 'All' && p.availability !== statusFilter) return false;
+      if (categoryFilter !== 'All' && p.category !== categoryFilter) return false;
+      if (!q) return true;
+      return (
+        p.title.toLowerCase().includes(q) ||
+        p.referenceCode.toLowerCase().includes(q) ||
+        p.propertyType.toLowerCase().includes(q) ||
+        p.phase.toLowerCase().includes(q)
+      );
+    });
+  }, [data.properties, searchQ, statusFilter, categoryFilter]);
+
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <p className="text-sm text-[#64748B]">
-            {data.properties.length} properties total · {data.properties.filter((p) => p.isDemoRecord).length} marked as demonstration records
-          </p>
+      <div className="bg-white border border-[#E5ECF6] rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[240px]">
+          <div className="relative flex-1 min-w-[200px] max-w-xs">
+            <Search className="w-4 h-4 text-[#667085] absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              value={searchQ}
+              onChange={(e) => setSearchQ(e.target.value)}
+              placeholder="Search title, ref, phase..."
+              className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-[#DCE5F4] focus:border-[#2F6BFF] focus:outline-none"
+            />
+          </div>
+          <SelectInput className="w-36 py-2 text-xs" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+            <option value="All">All Statuses</option>
+            {(['Published', 'Draft', 'Reserved', 'Sold', 'Rented', 'Unavailable', 'Archived'] as PropertyStatus[]).map((s) => (
+              <option key={s}>{s}</option>
+            ))}
+          </SelectInput>
+          <SelectInput className="w-36 py-2 text-xs" value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)}>
+            <option value="All">All Categories</option>
+            {['House', 'Land', 'Apartment', 'Commercial', 'Investment'].map((c) => (
+              <option key={c}>{c}</option>
+            ))}
+          </SelectInput>
         </div>
-        <Button size="sm" onClick={startCreate}>
-          <Plus className="w-4 h-4" />
-          Add Property
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" variant="outline" disabled={auditBusy} onClick={runMediaAudit}>
+            <ShieldCheck className="w-4 h-4" />
+            {auditBusy ? 'Checking...' : 'Check Storage'}
+          </Button>
+          <Button size="sm" onClick={startCreate}>
+            <Plus className="w-4 h-4" />
+            Add Property
+          </Button>
+        </div>
       </div>
 
-      <div className="rounded-2xl bg-white border border-[#E2E8F0] overflow-x-auto">
+      <p className="text-xs text-[#667085] tabular-nums">
+        Showing {filteredProperties.length} of {data.properties.length} properties · {data.properties.filter((p) => p.availability === 'Published').length} published · {data.properties.filter((p) => p.isDemoRecord).length} demo records
+      </p>
+
+      <div className="rounded-2xl bg-white border border-[#E5ECF6] overflow-x-auto">
         <table className="w-full text-sm text-left">
-          <thead className="bg-[#F3F6FC] text-xs text-[#64748B] border-b border-[#E2E8F0]">
+          <thead className="bg-[#F8FAFC] text-xs text-[#667085] border-b border-[#E5ECF6]">
             <tr>
-              <th className="px-4 py-3">Ref</th>
-              <th className="px-4 py-3">Title</th>
-              <th className="px-4 py-3">Phase</th>
-              <th className="px-4 py-3 text-right">Price</th>
-              <th className="px-4 py-3">Status</th>
-              <th className="px-4 py-3">Record</th>
-              <th className="px-4 py-3 text-right">Actions</th>
+              <th className="px-4 py-3 font-medium">Ref</th>
+              <th className="px-4 py-3 font-medium">Title &amp; Media</th>
+              <th className="px-4 py-3 font-medium">Phase</th>
+              <th className="px-4 py-3 font-medium text-right">Price</th>
+              <th className="px-4 py-3 font-medium">Status</th>
+              <th className="px-4 py-3 font-medium">Record</th>
+              <th className="px-4 py-3 font-medium text-right">Actions</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-[#F1F5F9]">
-            {data.properties.map((p) => (
-              <tr key={p.id} className="hover:bg-[#F3F6FC]">
-                <td className="px-4 py-3 font-mono text-xs text-[#0B1530] whitespace-nowrap">{p.referenceCode}</td>
-                <td className="px-4 py-3">
-                  <div className="font-semibold">{p.title}</div>
-                  <div className="text-xs text-[#64748B]">
-                    {p.propertyType} · {p.listingType} · {p.images.length} photo{p.images.length === 1 ? '' : 's'}
-                    {p.videos && p.videos.length > 0 ? ` · ${p.videos.length} video${p.videos.length === 1 ? '' : 's'}` : ''}
-                  </div>
-                </td>
-                <td className="px-4 py-3 text-xs">{p.phase}</td>
-                <td className="px-4 py-3 text-right font-semibold tabular-nums">{formatNaira(p.price)}</td>
-                <td className="px-4 py-3"><StatusText status={p.availability} /></td>
-                <td className="px-4 py-3 text-xs text-[#64748B]">{p.isDemoRecord ? 'Demo' : 'Verified'}</td>
-                <td className="px-4 py-3 text-right whitespace-nowrap space-x-2">
-                  <button type="button" onClick={() => startEdit(p)} className="text-xs font-semibold text-[#2F6BFF] hover:underline cursor-pointer">Edit</button>
-                  <button type="button" onClick={() => handleDelete(p)} className="text-xs font-semibold text-red-600 hover:underline cursor-pointer inline-flex items-center gap-0.5"><Trash2 className="w-3.5 h-3.5" /></button>
+          <tbody className="divide-y divide-[#EDF2F9]">
+            {filteredProperties.length === 0 ? (
+              <tr>
+                <td colSpan={7} className="px-4 py-10 text-center text-sm text-[#667085]">
+                  No properties match your current filters.
                 </td>
               </tr>
-            ))}
+            ) : (
+              filteredProperties.map((p) => (
+                <tr key={p.id} className="hover:bg-[#F8FAFF]">
+                  <td className="px-4 py-3 font-mono text-xs text-[#0B1530] whitespace-nowrap">{p.referenceCode}</td>
+                  <td className="px-4 py-3">
+                    <div className="font-semibold text-[#0B1530]">{p.title}</div>
+                    <div className="text-xs text-[#667085]">
+                      {p.propertyType} · {p.listingType} · {p.images.length} photo{p.images.length === 1 ? '' : 's'}
+                      {p.videos && p.videos.length > 0 ? ` · ${p.videos.length} video${p.videos.length === 1 ? '' : 's'}` : ''}
+                    </div>
+                  </td>
+                  <td className="px-4 py-3 text-xs">{p.phase}</td>
+                  <td className="px-4 py-3 text-right font-semibold tabular-nums">{formatNaira(p.price)}</td>
+                  <td className="px-4 py-3"><StatusText status={p.availability} /></td>
+                  <td className="px-4 py-3 text-xs text-[#667085]">{p.isDemoRecord ? 'Demo' : 'Verified'}</td>
+                  <td className="px-4 py-3 text-right whitespace-nowrap space-x-2.5">
+                    <button type="button" onClick={() => startEdit(p)} className="text-xs font-semibold text-[#2F6BFF] hover:underline cursor-pointer">Edit</button>
+                    <button
+                      type="button"
+                      onClick={() => toggleArchiveOrPublish(p)}
+                      className="text-xs font-semibold text-[#475467] hover:text-[#0B1530] hover:underline cursor-pointer inline-flex items-center gap-1"
+                    >
+                      <Archive className="w-3 h-3" />
+                      {p.availability === 'Archived' ? 'Publish' : 'Archive'}
+                    </button>
+                    <button type="button" aria-label={`Delete ${p.title}`} onClick={() => handleDelete(p)} className="text-xs font-semibold text-red-600 hover:underline cursor-pointer inline-flex items-center gap-0.5"><Trash2 className="w-3.5 h-3.5" /></button>
+                  </td>
+                </tr>
+              ))
+            )}
           </tbody>
         </table>
       </div>
+
+      <Modal open={auditModalOpen} onClose={() => setAuditModalOpen(false)} title="Storage Media Audit" subtitle="Checks property photos and videos against available storage.">
+        {auditResult && (
+          <div className="space-y-4">
+            <p className="text-sm text-[#344054]">{auditResult.message}</p>
+            {auditResult.checkedBuckets.length > 0 && (
+              <p className="text-xs text-[#667085]">Checked buckets: {auditResult.checkedBuckets.join(', ')}</p>
+            )}
+            {auditResult.missingItems.length > 0 ? (
+              <div className="divide-y divide-[#EDF2F9] border border-[#FECDCA] bg-[#FEF3F2] rounded-xl p-3 max-h-64 overflow-y-auto pge-scroll text-xs">
+                {auditResult.missingItems.map((m, i) => (
+                  <div key={`${m.propertyId}-${i}`} className="py-2">
+                    <p className="font-semibold text-[#B42318]">{m.referenceCode} · {m.kind.toUpperCase()}</p>
+                    <p className="text-[#7A271A] mt-0.5">{m.reason}</p>
+                    <p className="font-mono text-[11px] text-[#7A271A]/80 truncate mt-0.5">{m.url}</p>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="rounded-xl border border-[#ABEFC6] bg-[#ECFDF3] p-4 text-xs font-medium text-[#067647]">
+                No missing media references detected.
+              </div>
+            )}
+          </div>
+        )}
+      </Modal>
 
       <Modal
         open={open}
@@ -617,6 +808,26 @@ export function AdminPropertiesView({ data, onRefresh }: { data: WorkspacePayloa
                       </button>
                     </div>
                     <div className="flex divide-x divide-[#E2E8F0]">
+                      {idx > 0 && (
+                        <button
+                          type="button"
+                          aria-label="Move image left"
+                          onClick={() => moveImage(idx, -1)}
+                          className="px-2 py-1.5 text-[#475467] hover:bg-[#F3F6FC] flex items-center justify-center cursor-pointer"
+                        >
+                          <ArrowLeft className="w-3 h-3" />
+                        </button>
+                      )}
+                      {idx < images.length - 1 && (
+                        <button
+                          type="button"
+                          aria-label="Move image right"
+                          onClick={() => moveImage(idx, 1)}
+                          className="px-2 py-1.5 text-[#475467] hover:bg-[#F3F6FC] flex items-center justify-center cursor-pointer"
+                        >
+                          <ArrowRight className="w-3 h-3" />
+                        </button>
+                      )}
                       {idx !== 0 && (
                         <button
                           type="button"
@@ -721,26 +932,41 @@ export function AdminPropertiesView({ data, onRefresh }: { data: WorkspacePayloa
                     onClick={() => videoFileInputRef.current?.click()}
                   >
                     <Upload className="w-3.5 h-3.5" />
-                    {uploadingVideo ? 'Uploading Video...' : 'Choose Video File'}
+                    {uploadingVideo
+                      ? `Uploading${videoUploadPct !== null ? ` (${videoUploadPct}%)` : '...'}`
+                      : 'Choose Video File'}
                   </Button>
-                  <span className="text-[11px] text-[#475569]">
+                  <span className="text-[11px] text-[#475469]">
                     MP4, WebM, or MOV · max 50 MB · stored in Supabase Storage (property-videos)
                   </span>
                 </div>
+                {uploadingVideo && videoUploadPct !== null && (
+                  <div className="w-full h-1.5 rounded-full bg-[#DCE5F4] overflow-hidden">
+                    <div
+                      className="h-full bg-[#2F6BFF] transition-all duration-150"
+                      style={{ width: `${videoUploadPct}%` }}
+                    />
+                  </div>
+                )}
               </div>
             ) : (
-              <div className="flex flex-col sm:flex-row gap-2">
-                <TextInput
-                  type="url"
-                  value={videoUrlInput}
-                  onChange={(e) => setVideoUrlInput(e.target.value)}
-                  placeholder="https://youtube.com/watch?v=... or Vimeo or direct .mp4 URL"
-                  className="flex-1 py-2 text-xs"
-                />
-                <Button type="button" size="sm" variant="outline" onClick={handleAddVideoUrl}>
-                  <Link2 className="w-3.5 h-3.5" />
-                  Add Link
-                </Button>
+              <div className="space-y-1.5">
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <TextInput
+                    type="url"
+                    value={videoUrlInput}
+                    onChange={(e) => setVideoUrlInput(e.target.value)}
+                    placeholder="https://youtube.com/watch?v=... or Vimeo, direct .mp4, Facebook, Instagram, or TikTok"
+                    className="flex-1 py-2 text-xs"
+                  />
+                  <Button type="button" size="sm" variant="outline" onClick={handleAddVideoUrl}>
+                    <Link2 className="w-3.5 h-3.5" />
+                    Add Link
+                  </Button>
+                </div>
+                <p className="text-[11px] text-[#667085]">
+                  YouTube, Vimeo, and direct HTTPS videos play inline. Facebook, Instagram, and TikTok links open on their original platform.
+                </p>
               </div>
             )}
 
@@ -854,8 +1080,32 @@ export function AdminCustomersView({ data }: { data: WorkspacePayload }) {
 export function AdminInspectionsView({ data, onRefresh }: { data: WorkspacePayload; onRefresh: () => Promise<void> }) {
   const { notify } = useToast();
   const activeStaff = data.staff.filter((s) => s.status === 'active');
+  const [tab, setTab] = useState<'upcoming' | 'history'>('upcoming');
+  const [q, setQ] = useState('');
+  const [createOpen, setCreateOpen] = useState(false);
+  const [editingInsp, setEditingInsp] = useState<WorkspacePayload['inspections'][number] | null>(null);
 
-  const updateInspection = async (id: string, patch: { status?: string; assignedStaffId?: string | null }) => {
+  // Create form
+  const [cName, setCName] = useState('');
+  const [cPhone, setCPhone] = useState('');
+  const [cPropId, setCPropId] = useState('');
+  const [cPropTitle, setCPropTitle] = useState('');
+  const [cPhase, setCPhase] = useState<EstatePhase>('Phase 1');
+  const [cDate, setCDate] = useState(new Date().toISOString().slice(0, 10));
+  const [cTime, setCTime] = useState('10:00');
+  const [cStaffId, setCStaffId] = useState('');
+  const [cNotes, setCNotes] = useState('');
+
+  // Reschedule / notes modal state
+  const [editDate, setEditDate] = useState('');
+  const [editTime, setEditTime] = useState('');
+  const [editStatus, setEditStatus] = useState('Scheduled');
+  const [editNotes, setEditNotes] = useState('');
+
+  const updateInspection = async (
+    id: string,
+    patch: { status?: string; assignedStaffId?: string | null; preferredDate?: string; preferredTime?: string; outcomeNotes?: string }
+  ) => {
     try {
       await apiRequest(`/api/inspections/${id}`, { method: 'PATCH', body: JSON.stringify(patch) });
       notify('Inspection updated.', 'success');
@@ -865,23 +1115,133 @@ export function AdminInspectionsView({ data, onRefresh }: { data: WorkspacePaylo
     }
   };
 
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await apiRequest('/api/admin/inspections', {
+        method: 'POST',
+        body: JSON.stringify({
+          customerName: cName,
+          customerPhone: cPhone,
+          propertyId: cPropId || null,
+          propertyTitle: cPropTitle,
+          phase: cPhase,
+          preferredDate: cDate,
+          preferredTime: cTime,
+          assignedStaffId: cStaffId || null,
+          status: 'Scheduled',
+          outcomeNotes: cNotes,
+        }),
+      });
+      notify('Inspection booking created.', 'success');
+      setCreateOpen(false);
+      setCName(''); setCPhone(''); setCPropId(''); setCPropTitle(''); setCStaffId(''); setCNotes('');
+      await onRefresh();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Could not create inspection.', 'error');
+    }
+  };
+
+  const openReschedule = (insp: WorkspacePayload['inspections'][number]) => {
+    setEditingInsp(insp);
+    setEditDate(insp.preferredDate);
+    setEditTime(insp.preferredTime);
+    setEditStatus(insp.status);
+    setEditNotes(insp.outcomeNotes || '');
+  };
+
+  const handleSaveReschedule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingInsp) return;
+    await updateInspection(editingInsp.id, {
+      preferredDate: editDate,
+      preferredTime: editTime,
+      status: editStatus,
+      outcomeNotes: editNotes,
+    });
+    setEditingInsp(null);
+  };
+
+  const filtered = useMemo(() => {
+    const query = q.trim().toLowerCase();
+    return data.inspections
+      .filter((i) => {
+        const isUpcoming = ['Requested', 'Scheduled', 'Rescheduled'].includes(i.status);
+        if (tab === 'upcoming' && !isUpcoming) return false;
+        if (tab === 'history' && isUpcoming) return false;
+        if (!query) return true;
+        return (
+          i.customerName.toLowerCase().includes(query) ||
+          i.customerPhone.toLowerCase().includes(query) ||
+          i.propertyTitle.toLowerCase().includes(query)
+        );
+      })
+      .sort((a, b) => (tab === 'upcoming' ? a.preferredDate.localeCompare(b.preferredDate) : b.preferredDate.localeCompare(a.preferredDate)));
+  }, [data.inspections, tab, q]);
+
   return (
     <div className="space-y-4">
-      <p className="text-xs text-[#64748B]">Public inspection requests arrive as <strong>Requested</strong> and are never automatically confirmed.</p>
-      <div className="rounded-2xl bg-white border border-[#E2E8F0] overflow-x-auto">
+      <div className="bg-white border border-[#E5ECF6] rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[220px]">
+          <div className="inline-flex rounded-xl bg-[#F2F4F7] p-1 text-xs font-semibold">
+            <button
+              type="button"
+              onClick={() => setTab('upcoming')}
+              className={`px-3 py-1.5 rounded-lg cursor-pointer ${tab === 'upcoming' ? 'bg-white text-[#0B1530] shadow-xs' : 'text-[#667085]'}`}
+            >
+              Upcoming
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('history')}
+              className={`px-3 py-1.5 rounded-lg cursor-pointer ${tab === 'history' ? 'bg-white text-[#0B1530] shadow-xs' : 'text-[#667085]'}`}
+            >
+              History
+            </button>
+          </div>
+          <div className="relative flex-1 max-w-xs min-w-[180px]">
+            <Search className="w-4 h-4 text-[#667085] absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Search client or property..."
+              className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-[#DCE5F4] focus:border-[#2F6BFF] focus:outline-none"
+            />
+          </div>
+        </div>
+        <Button size="sm" onClick={() => setCreateOpen(true)}>
+          <Plus className="w-4 h-4" /> Book Inspection
+        </Button>
+      </div>
+
+      <p className="text-xs text-[#667085]">
+        Public inspection requests arrive as <strong>Requested</strong> and are confirmed only after management review. Editing an inspection updates the existing record without creating duplicates.
+      </p>
+
+      <div className="rounded-2xl bg-white border border-[#E5ECF6] overflow-x-auto">
         <table className="w-full text-sm text-left">
-          <thead className="bg-[#F3F6FC] text-xs text-[#64748B] border-b border-[#E2E8F0]">
-            <tr><th className="px-4 py-3">Client</th><th className="px-4 py-3">Property</th><th className="px-4 py-3">Requested Slot</th><th className="px-4 py-3">Assign Staff</th><th className="px-4 py-3">Status</th></tr>
+          <thead className="bg-[#F8FAFC] text-xs text-[#667085] border-b border-[#E5ECF6]">
+            <tr>
+              <th className="px-4 py-3 font-medium">Client</th>
+              <th className="px-4 py-3 font-medium">Property</th>
+              <th className="px-4 py-3 font-medium">Date &amp; Time</th>
+              <th className="px-4 py-3 font-medium">Assign Staff</th>
+              <th className="px-4 py-3 font-medium">Status</th>
+              <th className="px-4 py-3 font-medium text-right">Action</th>
+            </tr>
           </thead>
-          <tbody className="divide-y divide-[#F1F5F9]">
-            {data.inspections.length === 0 ? (
-              <tr><td colSpan={5} className="px-4 py-10 text-center text-sm text-[#64748B]">No inspection requests yet.</td></tr>
+          <tbody className="divide-y divide-[#EDF2F9]">
+            {filtered.length === 0 ? (
+              <tr><td colSpan={6} className="px-4 py-10 text-center text-sm text-[#667085]">No {tab} inspections found.</td></tr>
             ) : (
-              data.inspections.map((i) => (
-                <tr key={i.id}>
-                  <td className="px-4 py-3"><div className="font-semibold">{i.customerName}</div><div className="text-xs text-[#64748B]">{i.customerPhone}</div></td>
-                  <td className="px-4 py-3 text-xs">{i.propertyTitle} ({i.phase})</td>
-                  <td className="px-4 py-3 text-xs tabular-nums">{i.preferredDate} · {i.preferredTime}</td>
+              filtered.map((i) => (
+                <tr key={i.id} className="hover:bg-[#F8FAFF]">
+                  <td className="px-4 py-3">
+                    <div className="font-semibold text-[#0B1530]">{i.customerName}</div>
+                    <div className="text-xs text-[#667085] tabular-nums">{i.customerPhone}</div>
+                  </td>
+                  <td className="px-4 py-3 text-xs">{i.propertyTitle} · {i.phase}</td>
+                  <td className="px-4 py-3 text-xs tabular-nums whitespace-nowrap">{i.preferredDate} · {i.preferredTime}</td>
                   <td className="px-4 py-3">
                     <SelectInput className="py-1.5 text-xs w-40" value={i.assignedStaffId || ''} onChange={(e) => updateInspection(i.id, { assignedStaffId: e.target.value || null })}>
                       <option value="">Unassigned</option>
@@ -889,9 +1249,14 @@ export function AdminInspectionsView({ data, onRefresh }: { data: WorkspacePaylo
                     </SelectInput>
                   </td>
                   <td className="px-4 py-3">
-                    <SelectInput className="py-1.5 text-xs w-36" value={i.status} onChange={(e) => updateInspection(i.id, { status: e.target.value })}>
+                    <SelectInput className="py-1.5 text-xs w-32" value={i.status} onChange={(e) => updateInspection(i.id, { status: e.target.value })}>
                       {['Requested', 'Scheduled', 'Completed', 'Rescheduled', 'Cancelled'].map((s) => <option key={s}>{s}</option>)}
                     </SelectInput>
+                  </td>
+                  <td className="px-4 py-3 text-right whitespace-nowrap">
+                    <button type="button" onClick={() => openReschedule(i)} className="text-xs font-semibold text-[#2F6BFF] hover:underline cursor-pointer">
+                      Reschedule / Notes
+                    </button>
                   </td>
                 </tr>
               ))
@@ -899,6 +1264,75 @@ export function AdminInspectionsView({ data, onRefresh }: { data: WorkspacePaylo
           </tbody>
         </table>
       </div>
+
+      <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Book Site Inspection">
+        <form onSubmit={handleCreate} className="grid sm:grid-cols-2 gap-4">
+          <div><FieldLabel required>Client Name</FieldLabel><TextInput required value={cName} onChange={(e) => setCName(e.target.value)} /></div>
+          <div><FieldLabel required>Client Phone</FieldLabel><TextInput required value={cPhone} onChange={(e) => setCPhone(e.target.value)} /></div>
+          <div className="sm:col-span-2">
+            <FieldLabel>Select Property (Optional)</FieldLabel>
+            <SelectInput
+              value={cPropId}
+              onChange={(e) => {
+                const picked = data.properties.find((p) => p.id === e.target.value);
+                setCPropId(e.target.value);
+                if (picked) {
+                  setCPropTitle(picked.title);
+                  setCPhase(picked.phase);
+                }
+              }}
+            >
+              <option value="">Custom property title...</option>
+              {data.properties.map((p) => (
+                <option key={p.id} value={p.id}>{p.referenceCode} · {p.title}</option>
+              ))}
+            </SelectInput>
+          </div>
+          <div className="sm:col-span-2"><FieldLabel required>Property Title</FieldLabel><TextInput required value={cPropTitle} onChange={(e) => setCPropTitle(e.target.value)} /></div>
+          <div><FieldLabel required>Date</FieldLabel><TextInput type="date" required value={cDate} onChange={(e) => setCDate(e.target.value)} /></div>
+          <div><FieldLabel required>Time</FieldLabel><TextInput required value={cTime} onChange={(e) => setCTime(e.target.value)} placeholder="10:00 AM" /></div>
+          <div>
+            <FieldLabel>Phase</FieldLabel>
+            <SelectInput value={cPhase} onChange={(e) => setCPhase(e.target.value as EstatePhase)}>
+              <option>Phase 1</option><option>Phase 2</option><option>Phase 3</option>
+            </SelectInput>
+          </div>
+          <div>
+            <FieldLabel>Assign Staff</FieldLabel>
+            <SelectInput value={cStaffId} onChange={(e) => setCStaffId(e.target.value)}>
+              <option value="">Unassigned</option>
+              {activeStaff.map((s) => <option key={s.id} value={s.id}>{s.fullName}</option>)}
+            </SelectInput>
+          </div>
+          <div className="sm:col-span-2"><FieldLabel>Notes</FieldLabel><TextAreaInput rows={2} value={cNotes} onChange={(e) => setCNotes(e.target.value)} /></div>
+          <div className="sm:col-span-2"><Button type="submit" className="w-full">Save Inspection Booking</Button></div>
+        </form>
+      </Modal>
+
+      <Modal open={Boolean(editingInsp)} onClose={() => setEditingInsp(null)} title={`Update Inspection — ${editingInsp?.customerName || ''}`} subtitle={editingInsp?.propertyTitle}>
+        {editingInsp && (
+          <form onSubmit={handleSaveReschedule} className="space-y-4">
+            <div className="grid sm:grid-cols-2 gap-4">
+              <div><FieldLabel required>Date</FieldLabel><TextInput type="date" required value={editDate} onChange={(e) => setEditDate(e.target.value)} /></div>
+              <div><FieldLabel required>Time</FieldLabel><TextInput required value={editTime} onChange={(e) => setEditTime(e.target.value)} /></div>
+            </div>
+            <div>
+              <FieldLabel>Status</FieldLabel>
+              <SelectInput value={editStatus} onChange={(e) => setEditStatus(e.target.value)}>
+                {['Requested', 'Scheduled', 'Completed', 'Rescheduled', 'Cancelled'].map((s) => <option key={s}>{s}</option>)}
+              </SelectInput>
+            </div>
+            <div>
+              <FieldLabel>Outcome / Reschedule Notes</FieldLabel>
+              <TextAreaInput rows={3} value={editNotes} onChange={(e) => setEditNotes(e.target.value)} placeholder="Add visit feedback or reason for reschedule/cancellation..." />
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="outline" onClick={() => setEditingInsp(null)}>Cancel</Button>
+              <Button type="submit">Save Update</Button>
+            </div>
+          </form>
+        )}
+      </Modal>
     </div>
   );
 }

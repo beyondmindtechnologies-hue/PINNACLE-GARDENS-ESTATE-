@@ -646,6 +646,8 @@ export function AdminStaffView({ data, onRefresh }: { data: WorkspacePayload; on
 
 export function AdminReportsView({ data }: { data: WorkspacePayload }) {
   const { notify } = useToast();
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
 
   const handleExport = async (entity: 'leads' | 'customers' | 'payments' | 'properties') => {
     try {
@@ -656,8 +658,76 @@ export function AdminReportsView({ data }: { data: WorkspacePayload }) {
     }
   };
 
+  const inRange = (isoDate: string) => {
+    const d = (isoDate || '').slice(0, 10);
+    if (dateFrom && d < dateFrom) return false;
+    if (dateTo && d > dateTo) return false;
+    return true;
+  };
+
+  const filteredLeads = data.leads.filter((l) => inRange(l.createdAt));
+  const filteredInspections = data.inspections.filter((i) => inRange(i.preferredDate));
+  const filteredReports = (data.followUpReports || []).filter((r) => !r.deletedAt && inRange(r.createdAt));
+
+  const stages = ['New', 'Contacted', 'Inspection', 'Negotiation', 'Converted', 'Lost'] as const;
+  const staffRows = data.staff
+    .filter((s) => s.role === 'staff' || filteredLeads.some((l) => l.assignedStaffId === s.id))
+    .map((s) => {
+      const assigned = filteredLeads.filter((l) => l.assignedStaffId === s.id);
+      const converted = assigned.filter((l) => l.stage === 'Converted').length;
+      const inspCount = filteredInspections.filter((i) => i.assignedStaffId === s.id).length;
+      const reportCount = filteredReports.filter((r) => r.staffUserId === s.id).length;
+      const confirmedCount = filteredReports.filter((r) => r.staffUserId === s.id && r.reviewStatus === 'Confirmed by CEO').length;
+      const convRate = assigned.length > 0 ? Math.round((converted / assigned.length) * 100) : 0;
+      return { staff: s, assigned: assigned.length, converted, convRate, inspCount, reportCount, confirmedCount };
+    });
+
+  const propertyPerf = data.properties
+    .map((p) => ({
+      property: p,
+      enquiries: filteredLeads.filter((l) => l.propertyId === p.id).length,
+      inspections: filteredInspections.filter((i) => i.propertyId === p.id).length,
+    }))
+    .filter((row) => row.enquiries > 0 || row.inspections > 0)
+    .sort((a, b) => b.enquiries + b.inspections - (a.enquiries + a.inspections))
+    .slice(0, 10);
+
   return (
     <div className="space-y-6">
+      <div className="bg-white border border-[#E5ECF6] rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="font-semibold text-[#0B1530]">Date Range:</span>
+          <input
+            type="date"
+            aria-label="Report start date"
+            value={dateFrom}
+            onChange={(e) => setDateFrom(e.target.value)}
+            className="rounded-xl border border-[#DCE5F4] bg-white px-2.5 py-1.5 text-xs text-[#172033]"
+          />
+          <span className="text-[#667085]">to</span>
+          <input
+            type="date"
+            aria-label="Report end date"
+            value={dateTo}
+            onChange={(e) => setDateTo(e.target.value)}
+            className="rounded-xl border border-[#DCE5F4] bg-white px-2.5 py-1.5 text-xs text-[#172033]"
+          />
+          {(dateFrom || dateTo) && (
+            <button
+              type="button"
+              onClick={() => { setDateFrom(''); setDateTo(''); }}
+              className="text-xs font-semibold text-[#2F6BFF] hover:underline cursor-pointer ml-1"
+            >
+              Clear
+            </button>
+          )}
+        </div>
+        <p className="text-xs text-[#667085] tabular-nums">
+          {filteredLeads.length} leads · {filteredInspections.length} inspections · {filteredReports.length} follow-up reports
+        </p>
+      </div>
+
+      {/* CSV Exports */}
       <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {([
           { key: 'leads', label: 'CRM Leads CSV', count: data.leads.length },
@@ -665,37 +735,145 @@ export function AdminReportsView({ data }: { data: WorkspacePayload }) {
           { key: 'properties', label: 'Properties CSV', count: data.properties.length },
           { key: 'payments', label: 'Payments CSV', count: data.payments.length },
         ] as const).map((item) => (
-          <div key={item.key} className="rounded-2xl bg-white border border-[#E2E8F0] p-5 flex flex-col justify-between gap-4">
+          <div key={item.key} className="rounded-2xl bg-white border border-[#E5ECF6] p-4 flex flex-col justify-between gap-3">
             <div>
-              <p className="text-sm font-bold text-[#0F172A]">{item.label}</p>
-              <p className="text-xs text-[#64748B] mt-1 tabular-nums">{item.count} record{item.count === 1 ? '' : 's'}</p>
+              <p className="text-sm font-semibold text-[#0B1530]">{item.label}</p>
+              <p className="text-xs text-[#667085] mt-0.5 tabular-nums">{item.count} record{item.count === 1 ? '' : 's'}</p>
             </div>
             <Button size="sm" variant="outline" onClick={() => handleExport(item.key)}>
-              <Download className="w-4 h-4" />
+              <Download className="w-3.5 h-3.5" />
               Export CSV
             </Button>
           </div>
         ))}
       </div>
 
-      <section className="rounded-2xl bg-white border border-[#E2E8F0] p-5">
-        <h2 className="text-[18px] font-semibold text-[#0F172A] mb-3">Phase Summary Breakdown</h2>
-        <div className="grid md:grid-cols-3 gap-4">
-          {(['Phase 1', 'Phase 2', 'Phase 3'] as const).map((phase) => {
-            const props = data.properties.filter((p) => p.phase === phase).length;
-            const leads = data.leads.filter((l) => l.phase === phase).length;
-            const sales = data.sales.filter((s) => s.phase === phase).length;
-            return (
-              <div key={phase} className="rounded-xl bg-[#F3F6FC] border border-[#E2E8F0] p-4 space-y-1 text-xs tabular-nums">
-                <p className="text-sm font-bold text-[#0B1530]">{phase}</p>
-                <p>Properties: <strong>{props}</strong></p>
-                <p>Leads: <strong>{leads}</strong></p>
-                <p>Sales: <strong>{sales}</strong></p>
-              </div>
-            );
-          })}
+      {/* Leads by Status & Inspection Summary */}
+      <div className="grid lg:grid-cols-2 gap-5">
+        <section className="rounded-2xl bg-white border border-[#E5ECF6] p-5">
+          <h2 className="text-base font-semibold text-[#0B1530] mb-3">Leads by Status</h2>
+          <div className="divide-y divide-[#EDF2F9] text-sm">
+            {stages.map((st) => {
+              const count = filteredLeads.filter((l) => l.stage === st).length;
+              const pct = filteredLeads.length > 0 ? Math.round((count / filteredLeads.length) * 100) : 0;
+              return (
+                <div key={st} className="py-2 flex items-center justify-between gap-3">
+                  <StatusText status={st} />
+                  <span className="text-xs font-medium text-[#344054] tabular-nums">
+                    {count} ({pct}%)
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        <section className="rounded-2xl bg-white border border-[#E5ECF6] p-5">
+          <h2 className="text-base font-semibold text-[#0B1530] mb-3">Inspection Activity</h2>
+          <div className="divide-y divide-[#EDF2F9] text-sm">
+            {(['Requested', 'Scheduled', 'Rescheduled', 'Completed', 'Cancelled'] as const).map((st) => {
+              const count = filteredInspections.filter((i) => i.status === st).length;
+              return (
+                <div key={st} className="py-2 flex items-center justify-between gap-3">
+                  <StatusText status={st} />
+                  <span className="text-xs font-medium text-[#344054] tabular-nums">{count}</span>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      </div>
+
+      {/* Staff Lead & Follow-up Performance */}
+      <section className="rounded-2xl bg-white border border-[#E5ECF6] overflow-hidden">
+        <div className="px-5 py-4 border-b border-[#E5ECF6]">
+          <h2 className="text-base font-semibold text-[#0B1530]">Staff Lead &amp; Follow-up Performance</h2>
+          <p className="text-xs text-[#667085]">Calculated strictly from stored leads, inspections, and follow-up reports.</p>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm text-left">
+            <thead className="bg-[#F8FAFC] text-xs text-[#667085] border-b border-[#E5ECF6]">
+              <tr>
+                <th className="px-4 py-3 font-medium">Staff Member</th>
+                <th className="px-4 py-3 font-medium text-right">Assigned Leads</th>
+                <th className="px-4 py-3 font-medium text-right">Converted</th>
+                <th className="px-4 py-3 font-medium text-right">Conversion Rate</th>
+                <th className="px-4 py-3 font-medium text-right">Inspections</th>
+                <th className="px-4 py-3 font-medium text-right">Follow-up Reports</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#EDF2F9]">
+              {staffRows.length === 0 ? (
+                <tr><td colSpan={6} className="px-4 py-8 text-center text-xs text-[#667085]">No staff activity recorded in this period.</td></tr>
+              ) : (
+                staffRows.map((row) => (
+                  <tr key={row.staff.id}>
+                    <td className="px-4 py-3 font-semibold text-[#0B1530]">{row.staff.fullName}</td>
+                    <td className="px-4 py-3 text-right tabular-nums">{row.assigned}</td>
+                    <td className="px-4 py-3 text-right tabular-nums">{row.converted}</td>
+                    <td className="px-4 py-3 text-right tabular-nums">{row.convRate}%</td>
+                    <td className="px-4 py-3 text-right tabular-nums">{row.inspCount}</td>
+                    <td className="px-4 py-3 text-right tabular-nums">{row.reportCount} ({row.confirmedCount} confirmed)</td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
         </div>
       </section>
+
+      {/* Property Enquiry Performance & Phase Summary */}
+      <div className="grid lg:grid-cols-12 gap-5">
+        <section className="lg:col-span-7 rounded-2xl bg-white border border-[#E5ECF6] overflow-hidden">
+          <div className="px-5 py-4 border-b border-[#E5ECF6]">
+            <h2 className="text-base font-semibold text-[#0B1530]">Property Enquiry Performance</h2>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm text-left">
+              <thead className="bg-[#F8FAFC] text-xs text-[#667085] border-b border-[#E5ECF6]">
+                <tr>
+                  <th className="px-4 py-3 font-medium">Property</th>
+                  <th className="px-4 py-3 font-medium text-right">Enquiries</th>
+                  <th className="px-4 py-3 font-medium text-right">Inspections</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#EDF2F9]">
+                {propertyPerf.length === 0 ? (
+                  <tr><td colSpan={3} className="px-4 py-8 text-center text-xs text-[#667085]">No property-linked enquiries in this period.</td></tr>
+                ) : (
+                  propertyPerf.map((row) => (
+                    <tr key={row.property.id}>
+                      <td className="px-4 py-3">
+                        <span className="font-mono text-xs text-[#667085] mr-2">{row.property.referenceCode}</span>
+                        <span className="font-medium text-[#0B1530]">{row.property.title}</span>
+                      </td>
+                      <td className="px-4 py-3 text-right tabular-nums">{row.enquiries}</td>
+                      <td className="px-4 py-3 text-right tabular-nums">{row.inspections}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section className="lg:col-span-5 rounded-2xl bg-white border border-[#E5ECF6] p-5">
+          <h2 className="text-base font-semibold text-[#0B1530] mb-3">Phase Summary</h2>
+          <div className="space-y-3">
+            {(['Phase 1', 'Phase 2', 'Phase 3'] as const).map((phase) => {
+              const props = data.properties.filter((p) => p.phase === phase).length;
+              const leads = filteredLeads.filter((l) => l.phase === phase).length;
+              const sales = data.sales.filter((s) => s.phase === phase).length;
+              return (
+                <div key={phase} className="rounded-xl bg-[#F8FAFC] border border-[#E5ECF6] p-3.5 flex items-center justify-between text-xs tabular-nums">
+                  <span className="text-sm font-semibold text-[#0B1530]">{phase}</span>
+                  <span className="text-[#475467]">{props} props · {leads} leads · {sales} sales</span>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      </div>
     </div>
   );
 }

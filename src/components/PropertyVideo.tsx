@@ -1,12 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import { Film, Play } from 'lucide-react';
+import { ExternalLink, Film, Play } from 'lucide-react';
 import type { PropertyVideoItem } from '../shared/types.ts';
 import { getVideoSourceLabel, parseAndNormalizeVideoUrl } from '../shared/propertyMedia.ts';
 
 function resolveRenderableVideo(video: PropertyVideoItem): {
-  mode: 'iframe' | 'native' | 'invalid';
+  mode: 'iframe' | 'native' | 'external' | 'invalid';
   src: string;
   thumbnailUrl?: string;
+  platformName?: string;
 } {
   if (video.source === 'upload' || video.provider === 'supabase') {
     try {
@@ -22,6 +23,13 @@ function resolveRenderableVideo(video: PropertyVideoItem): {
 
   const parsed = parseAndNormalizeVideoUrl(video.url);
   if (!parsed.ok) return { mode: 'invalid', src: '' };
+  if (parsed.provider === 'social') {
+    return {
+      mode: 'external',
+      src: parsed.normalizedUrl,
+      platformName: parsed.platformName || video.platformName || 'External Platform',
+    };
+  }
   if (parsed.embedUrl) {
     return { mode: 'iframe', src: parsed.embedUrl, thumbnailUrl: parsed.thumbnailUrl };
   }
@@ -46,13 +54,36 @@ export function PropertyVideoPlayer({
   const resolved = resolveRenderableVideo(video);
   const label = video.title || title || getVideoSourceLabel(video);
 
+  if (resolved.mode === 'external') {
+    return (
+      <div
+        className={`flex flex-col items-center justify-center bg-gradient-to-br from-[#0B1530] via-[#152447] to-[#1D3B8B] text-white px-5 text-center ${className}`}
+      >
+        <Film className="w-8 h-8 text-[#93C5FD] mb-2" />
+        <p className="text-sm font-semibold text-white line-clamp-1">{label}</p>
+        <p className="text-xs text-[#CBD5E1] mt-1 max-w-xs">
+          Hosted on {resolved.platformName}. This platform restricts direct embedding, so open it directly to watch.
+        </p>
+        <a
+          href={resolved.src}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="mt-3 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#2F6BFF] hover:bg-[#1E56E0] text-white text-xs font-semibold transition-colors"
+        >
+          Watch on {resolved.platformName}
+          <ExternalLink className="w-3.5 h-3.5" />
+        </a>
+      </div>
+    );
+  }
+
   if (resolved.mode === 'invalid' || nativeError) {
     return (
       <div
         className={`flex flex-col items-center justify-center bg-[#0B1530] text-white px-4 text-center ${className}`}
       >
         <Film className="w-8 h-8 opacity-75 mb-2" />
-        <p className="text-xs font-medium text-white/90">Video unavailable right now</p>
+        <p className="text-xs font-medium text-white/90">Video unavailable or removed from storage</p>
         <p className="text-[11px] text-white/60 mt-1 line-clamp-1">{label}</p>
       </div>
     );
@@ -134,7 +165,11 @@ export function PropertyVideoPoster({
             compact ? 'w-7 h-7' : 'w-11 h-11'
           }`}
         >
-          <Play className={`${compact ? 'w-3.5 h-3.5 ml-0.5' : 'w-5 h-5 ml-0.5'} fill-current`} />
+          {resolved.mode === 'external' ? (
+            <ExternalLink className={compact ? 'w-3.5 h-3.5' : 'w-5 h-5'} />
+          ) : (
+            <Play className={`${compact ? 'w-3.5 h-3.5 ml-0.5' : 'w-5 h-5 ml-0.5'} fill-current`} />
+          )}
         </div>
         {!compact && (
           <span className="mt-2 text-[11px] font-medium text-white/90 px-2 line-clamp-1">

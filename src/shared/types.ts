@@ -63,9 +63,10 @@ export interface ProfileRecord extends SafeUser {
 export interface PropertyVideoItem {
   id: string;
   source: 'upload' | 'url';
-  provider: 'youtube' | 'vimeo' | 'direct' | 'supabase';
+  provider: 'youtube' | 'vimeo' | 'direct' | 'supabase' | 'social';
   url: string;
   title?: string;
+  platformName?: string;
   mimeType?: string;
   sizeBytes?: number;
   storage?: 'supabase';
