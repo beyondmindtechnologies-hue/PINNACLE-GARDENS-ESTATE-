@@ -3,12 +3,13 @@ import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, Bath, BedDouble, Calendar, Check, MapPin, Maximize2 } from 'lucide-react';
 import { CustomerLayout } from '../components/PortalLayout.tsx';
 import { Button, FieldLabel, SafeImage, StatusText, TextAreaInput, TextInput } from '../components/ui.tsx';
+import { PropertyVideoPlayer, PropertyVideoPoster } from '../components/PropertyVideo.tsx';
 import { PurchaseEnquiryWizard, RentalEnquiryForm } from '../components/EnquiryWizard.tsx';
 import { apiRequest } from '../lib/api.ts';
 import { fetchPublicConfig } from '../lib/publicConfigCache.ts';
 import { useToast } from '../context/ToastContext.tsx';
 import { getTodayIso } from '../shared/formOptions.ts';
-import { formatNaira, type PropertyRecord, type PublicConfigResponse } from '../shared/types.ts';
+import { formatNaira, type PropertyRecord, type PropertyVideoItem, type PublicConfigResponse } from '../shared/types.ts';
 
 export function PropertyDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -94,40 +95,74 @@ export function PropertyDetailPage() {
           <div className="grid lg:grid-cols-12 gap-8 items-start">
             {/* Left Gallery & Details */}
             <div className="lg:col-span-7 space-y-6">
-              <div className="pge-card overflow-hidden">
-                <div className="aspect-[4/3] bg-[#E5ECF6]">
-                  <SafeImage
-                    src={property.images[activeImg] || property.images[0]}
-                    fallbackSrcs={property.images.filter((_, i) => i !== activeImg)}
-                    alt={property.title}
-                    loading="eager"
-                    fetchPriority="high"
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-                {property.images.length > 1 && (
-                  <div className="p-3 flex gap-2.5 overflow-x-auto">
-                    {property.images.map((img, i) => (
-                      <button
-                        key={img + i}
-                        type="button"
-                        onClick={() => setActiveImg(i)}
-                        className={`w-24 aspect-[4/3] rounded-lg overflow-hidden shrink-0 border-2 transition-colors cursor-pointer ${
-                          activeImg === i ? 'border-[#2F6BFF]' : 'border-transparent opacity-75 hover:opacity-100'
-                        }`}
-                      >
+              {(() => {
+                const propertyVideos: PropertyVideoItem[] = Array.isArray(property.videos) ? property.videos : [];
+                const mediaItems: Array<
+                  | { kind: 'image'; src: string; imageIndex: number }
+                  | { kind: 'video'; video: PropertyVideoItem }
+                > = [
+                  ...property.images.map((src, imageIndex) => ({ kind: 'image' as const, src, imageIndex })),
+                  ...propertyVideos.map((video) => ({ kind: 'video' as const, video })),
+                ];
+                const safeIdx = activeImg < mediaItems.length ? activeImg : 0;
+                const activeMedia = mediaItems[safeIdx];
+
+                return (
+                  <div className="pge-card overflow-hidden">
+                    <div className="aspect-[4/3] bg-[#0B1530]">
+                      {activeMedia?.kind === 'video' ? (
+                        <PropertyVideoPlayer
+                          video={activeMedia.video}
+                          title={property.title}
+                          className="w-full h-full"
+                        />
+                      ) : activeMedia?.kind === 'image' ? (
                         <SafeImage
-                          src={img}
-                          alt={`${property.title} view ${i + 1}`}
-                          variant="thumb"
-                          loading="lazy"
+                          src={activeMedia.src}
+                          fallbackSrcs={property.images.filter((_, i) => i !== activeMedia.imageIndex)}
+                          alt={property.title}
+                          loading="eager"
+                          fetchPriority="high"
                           className="w-full h-full object-cover"
                         />
-                      </button>
-                    ))}
+                      ) : (
+                        <SafeImage src="" alt={property.title} className="w-full h-full" />
+                      )}
+                    </div>
+                    {mediaItems.length > 1 && (
+                      <div className="p-3 flex gap-2.5 overflow-x-auto">
+                        {mediaItems.map((item, i) => (
+                          <button
+                            key={item.kind === 'image' ? `img-${item.src}-${i}` : `vid-${item.video.id}`}
+                            type="button"
+                            onClick={() => setActiveImg(i)}
+                            className={`w-24 aspect-[4/3] rounded-lg overflow-hidden shrink-0 border-2 transition-colors cursor-pointer ${
+                              safeIdx === i ? 'border-[#2F6BFF]' : 'border-transparent opacity-80 hover:opacity-100'
+                            }`}
+                          >
+                            {item.kind === 'image' ? (
+                              <SafeImage
+                                src={item.src}
+                                alt={`${property.title} view ${i + 1}`}
+                                variant="thumb"
+                                loading="lazy"
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <PropertyVideoPoster
+                                video={item.video}
+                                title={item.video.title || `${property.title} video`}
+                                compact
+                                className="w-full h-full"
+                              />
+                            )}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
-                )}
-              </div>
+                );
+              })()}
 
               <div className="pge-card p-6 sm:p-8 space-y-6">
                 <div>

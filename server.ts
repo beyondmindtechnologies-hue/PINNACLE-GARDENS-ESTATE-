@@ -43,13 +43,22 @@ import {
 } from './server/db.ts';
 import {
   checkSupabaseHealth,
+  createPropertyVideoSignedUpload,
+  deletePropertyVideoFromSupabase,
   deleteReportAttachmentFromSupabase,
   downloadReportAttachmentFromSupabase,
   ensureSupabaseBuckets,
   getSupabaseAdmin,
+  SUPABASE_PROPERTY_VIDEOS_BUCKET,
   uploadPropertyImageToSupabase,
   uploadReportAttachmentToSupabase,
 } from './server/supabase.ts';
+import {
+  ALLOWED_VIDEO_MIME_BY_EXT,
+  MAX_PROPERTY_VIDEO_BYTES,
+  parseAndNormalizeVideoUrl,
+  validatePropertyImageUrl,
+} from './src/shared/propertyMedia.ts';
 import type {
   ActivityRecord,
   CustomerRecord,
@@ -57,6 +66,7 @@ import type {
   InspectionRecord,
   LeadRecord,
   PropertyRecord,
+  PropertyVideoItem,
   ReportAttachmentMeta,
   ReportReviewStatus,
   SafeUser,
@@ -2728,7 +2738,63 @@ app.post('/api/admin/leads/:id/assign', requireCeo, (req, res) => {
   res.json({ lead });
 });
 
-const propertySchema = z.object({
+const propertyVideoSchema = z.object({
+  id: z.string().trim().min(1).max(80),
+  source: z.enum(['upload', 'url']),
+  provider: z.enum(['youtube', 'vimeo', 'direct', 'supabase']),
+  url: z.string().trim().min(1).max(1000),
+  title: z.string().trim().max(120).optional(),
+  mimeType: z.string().trim().max(80).optional(),
+  sizeBytes: z.number().min(0).max(MAX_PROPERTY_VIDEO_BYTES).optional(),
+  storage: z.literal('supabase').optional(),
+  storagePath: z.string().trim().max(120).optional(),
+  createdAt: z.string().trim().max(60).optional(),
+});
+
+function sanitizePropertyVideos(
+  rawVideos: Array<z.infer<typeof propertyVideoSchema>>
+): { ok: true; videos: PropertyVideoItem[] } | { ok: false; error: string } {
+  const cleaned: PropertyVideoItem[] = [];
+  for (const v of rawVideos) {
+    if (v.source === 'upload' || v.provider === 'supabase') {
+      try {
+        const parsed = new URL(v.url);
+        if (parsed.protocol !== 'https:' || parsed.username || parsed.password) {
+          return { ok: false, error: 'Uploaded video URL must be a valid https:// URL.' };
+        }
+        if (v.storagePath && !/^[a-f0-9]{24}\.(mp4|webm|mov)$/i.test(v.storagePath)) {
+          return { ok: false, error: 'Invalid uploaded video storage path.' };
+        }
+        cleaned.push({
+          ...v,
+          source: 'upload',
+          provider: 'supabase',
+          url: parsed.toString(),
+          storage: 'supabase',
+        });
+      } catch {
+        return { ok: false, error: 'Uploaded video URL is invalid.' };
+      }
+      continue;
+    }
+
+    const parsedUrl = parseAndNormalizeVideoUrl(v.url);
+    if (!parsedUrl.ok) {
+      return { ok: false, error: parsedUrl.error };
+    }
+    cleaned.push({
+      id: v.id,
+      source: 'url',
+      provider: parsedUrl.provider,
+      url: parsedUrl.normalizedUrl,
+      title: v.title,
+      createdAt: v.createdAt,
+    });
+  }
+  return { ok: true, videos: cleaned };
+}
+
+const propertyBaseSchema = z.object({
   referenceCode: z.string().trim().min(2).max(40),
   title: z.string().trim().min(3).max(160),
   category: z.enum(['House', 'Land', 'Apartment', 'Commercial', 'Investment']),
@@ -2744,12 +2810,34 @@ const propertySchema = z.object({
   summary: z.string().trim().max(260).default(''),
   description: z.string().trim().max(3000).default(''),
   features: z.array(z.string().trim().max(80)).default([]),
-  images: z.array(z.string().trim().max(400)).min(1),
+  images: z
+    .array(
+      z
+        .string()
+        .trim()
+        .max(1000)
+        .refine(validatePropertyImageUrl, 'Invalid property image URL.')
+    )
+    .max(20)
+    .default([]),
+  videos: z.array(propertyVideoSchema).max(10).optional().default([]),
   paymentOptionIds: z.array(z.string().trim().max(60)).default(['plan-outright']),
   availability: z.enum(['Draft', 'Published', 'Reserved', 'Sold', 'Rented', 'Unavailable', 'Archived']),
   featured: z.boolean().default(false),
   isDemoRecord: z.boolean().default(false),
   titleDocumentNote: z.string().trim().max(240).default(''),
+});
+
+const propertySchema = propertyBaseSchema.superRefine((data, ctx) => {
+  const imageCount = data.images?.length || 0;
+  const videoCount = data.videos?.length || 0;
+  if (imageCount + videoCount < 1) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['images'],
+      message: 'Add at least one property photo or one property video before saving.',
+    });
+  }
 });
 
 app.post('/api/admin/properties/upload-image', requireCeo, async (req, res) => {
@@ -2777,10 +2865,97 @@ app.post('/api/admin/properties/upload-image', requireCeo, async (req, res) => {
   }
 });
 
+app.post('/api/admin/properties/video-upload-url', requireCeo, async (req, res) => {
+  const schema = z.object({
+    originalName: z.string().trim().min(1).max(160),
+    mimeType: z.string().trim().min(3).max(80),
+    sizeBytes: z.number().int().positive().max(MAX_PROPERTY_VIDEO_BYTES),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({
+      error: `Invalid video metadata. Accepted formats: MP4, WebM, MOV (max ${Math.round(MAX_PROPERTY_VIDEO_BYTES / (1024 * 1024))} MB).`,
+    });
+    return;
+  }
+  const cleanOriginal = path.basename(parsed.data.originalName).replace(/[\r\n"]/g, '_').slice(0, 140);
+  const ext = path.extname(cleanOriginal).toLowerCase();
+  const expectedMime = ALLOWED_VIDEO_MIME_BY_EXT[ext];
+  if (!expectedMime || parsed.data.mimeType !== expectedMime) {
+    res.status(400).json({ error: 'Unsupported video format. Please upload MP4, WebM, or MOV.' });
+    return;
+  }
+
+  if (!getSupabaseAdmin()) {
+    res.status(503).json({
+      error:
+        'Direct video uploads require persistent Supabase Storage (property-videos bucket). Configure Supabase environment variables first, or paste a YouTube, Vimeo, or direct HTTPS video URL instead.',
+    });
+    return;
+  }
+
+  const storedFilename = `${crypto.randomBytes(12).toString('hex')}${ext}`;
+  try {
+    const signed = await createPropertyVideoSignedUpload(storedFilename);
+    if (!signed.ok) {
+      res.status(502).json({ error: signed.error });
+      return;
+    }
+    res.status(201).json({
+      ok: true,
+      signedUrl: signed.signedUrl,
+      token: signed.token,
+      path: signed.path,
+      publicUrl: signed.publicUrl,
+      bucket: SUPABASE_PROPERTY_VIDEOS_BUCKET,
+      mimeType: expectedMime,
+    });
+  } catch (err) {
+    res.status(500).json({
+      error: err instanceof Error ? err.message : 'Unable to prepare property video upload.',
+    });
+  }
+});
+
+app.delete('/api/admin/properties/video', requireCeo, async (req, res) => {
+  const schema = z.object({
+    storagePath: z
+      .string()
+      .trim()
+      .regex(/^[a-f0-9]{24}\.(mp4|webm|mov)$/i, 'Invalid video storage path.'),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid video path.' });
+    return;
+  }
+  const db = getDb();
+  const stillReferenced = db.properties.some((p) =>
+    (p.videos || []).some((v) => v.storagePath === parsed.data.storagePath)
+  );
+  if (stillReferenced) {
+    res.status(409).json({
+      error: 'This video is still attached to a saved property. Save the property without it first before deleting the file.',
+    });
+    return;
+  }
+  const removed = await deletePropertyVideoFromSupabase(parsed.data.storagePath);
+  if (!removed.ok) {
+    res.status(502).json({ error: removed.error || 'Could not remove video from Supabase Storage.' });
+    return;
+  }
+  res.json({ ok: true });
+});
+
 app.post('/api/admin/properties', requireCeo, (req, res) => {
   const parsed = propertySchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid property details.' });
+    return;
+  }
+  const checkedVideos = sanitizePropertyVideos(parsed.data.videos || []);
+  if (!checkedVideos.ok) {
+    res.status(400).json({ error: checkedVideos.error });
     return;
   }
   const db = getDb();
@@ -2790,6 +2965,7 @@ app.post('/api/admin/properties', requireCeo, (req, res) => {
     id: genId('prop'),
     slug,
     ...parsed.data,
+    videos: checkedVideos.videos,
     createdAt: now,
     updatedAt: now,
   };
@@ -2801,7 +2977,7 @@ app.post('/api/admin/properties', requireCeo, (req, res) => {
     action: 'Property Created',
     targetType: 'property',
     targetId: prop.id,
-    details: `${prop.referenceCode} — ${prop.title} (${prop.availability})`,
+    details: `${prop.referenceCode} — ${prop.title} (${prop.availability}, ${prop.images.length} photo(s), ${checkedVideos.videos.length} video(s))`,
   });
   saveDb();
   res.status(201).json({ property: prop });
@@ -2814,12 +2990,32 @@ app.patch('/api/admin/properties/:id', requireCeo, (req, res) => {
     res.status(404).json({ error: 'Property not found.' });
     return;
   }
-  const parsed = propertySchema.partial().safeParse(req.body);
+  const parsed = propertyBaseSchema.partial().safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid update.' });
     return;
   }
-  Object.assign(prop, parsed.data, { updatedAt: new Date().toISOString() });
+  let nextVideos = Array.isArray(prop.videos) ? prop.videos : [];
+  if (parsed.data.videos !== undefined) {
+    const checkedVideos = sanitizePropertyVideos(parsed.data.videos);
+    if (!checkedVideos.ok) {
+      res.status(400).json({ error: checkedVideos.error });
+      return;
+    }
+    nextVideos = checkedVideos.videos;
+  }
+  const nextImages = parsed.data.images !== undefined ? parsed.data.images : prop.images;
+  if (nextImages.length + nextVideos.length < 1) {
+    res.status(400).json({
+      error: 'A property must keep at least one photo or one video.',
+    });
+    return;
+  }
+  Object.assign(prop, parsed.data, {
+    images: nextImages,
+    videos: nextVideos,
+    updatedAt: new Date().toISOString(),
+  });
   logAudit({
     actorId: req.authUser!.id,
     actorName: req.authUser!.fullName,
@@ -2827,7 +3023,7 @@ app.patch('/api/admin/properties/:id', requireCeo, (req, res) => {
     action: 'Property Updated',
     targetType: 'property',
     targetId: prop.id,
-    details: `${prop.referenceCode} updated (${prop.availability}).`,
+    details: `${prop.referenceCode} updated (${prop.availability}, ${prop.images.length} photo(s), ${nextVideos.length} video(s)).`,
   });
   saveDb();
   res.json({ property: prop });
@@ -2922,6 +3118,7 @@ app.post('/api/admin/staff', requireCeo, (req, res) => {
     mustChangePassword: true,
     passwordHash: hash,
     passwordSalt: salt,
+    tokenVersion: 1,
     createdBy: req.authUser!.id,
     createdAt: now,
     updatedAt: now,
@@ -2937,7 +3134,17 @@ app.post('/api/admin/staff', requireCeo, (req, res) => {
     details: `Created ${profile.role} account ${profile.staffId} for ${profile.fullName} (${profile.email}) — ${profile.jobPosition}, ${profile.department}.`,
   });
   saveDb();
-  res.status(201).json({ staff: toSafeUser(profile) });
+  const persistence = getPersistenceStatus();
+  res.status(201).json({
+    staff: toSafeUser(profile),
+    persistence,
+    warning:
+      persistence.mode !== 'supabase'
+        ? IS_VERCEL
+          ? 'Staff account was saved only to temporary serverless disk (/tmp). Connect Supabase (app_state_records) so this account persists and works across reloads and deployments.'
+          : 'Staff account was saved to local data/db.json only. Connect Supabase in both AI Studio and Vercel so accounts stay synced online.'
+        : undefined,
+  });
 });
 
 app.patch('/api/admin/staff/:id', requireCeo, (req, res) => {
@@ -3024,7 +3231,17 @@ app.patch('/api/admin/staff/:id', requireCeo, (req, res) => {
     details: `${profile.fullName} (${profile.staffId || '—'}) status=${profile.status}, employment=${profile.employmentStatus}, role=${profile.role}${parsed.data.resetTempPassword ? ' (temp password reset)' : ''}.`,
   });
   saveDb();
-  res.json({ staff: toSafeUser(profile) });
+  const persistence = getPersistenceStatus();
+  res.json({
+    staff: toSafeUser(profile),
+    persistence,
+    warning:
+      persistence.mode !== 'supabase'
+        ? IS_VERCEL
+          ? 'Staff changes were saved only to temporary serverless disk (/tmp). Connect Supabase so changes persist on Vercel.'
+          : 'Staff changes were saved to local data/db.json only (not synced to live Vercel unless Supabase is connected).'
+        : undefined,
+  });
 });
 
 app.post('/api/admin/sales', requireCeo, (req, res) => {

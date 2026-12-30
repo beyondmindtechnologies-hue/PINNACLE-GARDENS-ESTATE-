@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { ImagePlus, Plus, Star, Trash2, Upload, X } from 'lucide-react';
+import { ImagePlus, Link2, Plus, RefreshCw, Star, Trash2, Upload, Video, X } from 'lucide-react';
 import {
   Button,
   EmptyState,
@@ -11,6 +11,7 @@ import {
   TextAreaInput,
   TextInput,
 } from '../../components/ui.tsx';
+import { PropertyVideoPlayer } from '../../components/PropertyVideo.tsx';
 import { apiRequest } from '../../lib/api.ts';
 import { useToast } from '../../context/ToastContext.tsx';
 import {
@@ -19,6 +20,12 @@ import {
   getPropertyTypeOptions,
 } from '../../shared/formOptions.ts';
 import {
+  ALLOWED_VIDEO_MIME_BY_EXT,
+  getVideoSourceLabel,
+  MAX_PROPERTY_VIDEO_BYTES,
+  parseAndNormalizeVideoUrl,
+} from '../../shared/propertyMedia.ts';
+import {
   formatNaira,
   type CustomerRecord,
   type EstatePhase,
@@ -26,6 +33,7 @@ import {
   type PropertyCategory,
   type PropertyRecord,
   type PropertyStatus,
+  type PropertyVideoItem,
 } from '../../shared/types.ts';
 import type { WorkspacePayload } from './types.ts';
 
@@ -56,10 +64,19 @@ export function AdminPropertiesView({ data, onRefresh }: { data: WorkspacePayloa
   const [availability, setAvailability] = useState<PropertyStatus>('Draft');
   const [isDemoRecord, setIsDemoRecord] = useState(false);
   const [images, setImages] = useState<string[]>([IMG_CHOICES[0].url]);
+  const [videos, setVideos] = useState<PropertyVideoItem[]>([]);
+  const [videoTab, setVideoTab] = useState<'upload' | 'url'>('upload');
+  const [videoUrlInput, setVideoUrlInput] = useState('');
+  const [videoTitleInput, setVideoTitleInput] = useState('');
+  const [uploadingVideo, setUploadingVideo] = useState(false);
+  const [videoError, setVideoError] = useState('');
+  const [replaceImageIdx, setReplaceImageIdx] = useState<number | null>(null);
   const [presetToAdd, setPresetToAdd] = useState('');
   const [uploadingImages, setUploadingImages] = useState(false);
   const [uploadError, setUploadError] = useState('');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const replaceFileInputRef = useRef<HTMLInputElement | null>(null);
+  const videoFileInputRef = useRef<HTMLInputElement | null>(null);
   const [description, setDescription] = useState('');
 
   const typeOptions = getPropertyTypeOptions(category);
@@ -80,6 +97,11 @@ export function AdminPropertiesView({ data, onRefresh }: { data: WorkspacePayloa
     setAvailability('Published');
     setIsDemoRecord(false);
     setImages([IMG_CHOICES[0].url]);
+    setVideos([]);
+    setVideoUrlInput('');
+    setVideoTitleInput('');
+    setVideoError('');
+    setReplaceImageIdx(null);
     setPresetToAdd('');
     setUploadError('');
     setDescription('');
@@ -100,11 +122,41 @@ export function AdminPropertiesView({ data, onRefresh }: { data: WorkspacePayloa
     setBathrooms(p.bathrooms != null ? String(p.bathrooms) : '');
     setAvailability(p.availability);
     setIsDemoRecord(p.isDemoRecord);
-    setImages(p.images.length > 0 ? [...p.images] : [IMG_CHOICES[0].url]);
+    setImages(Array.isArray(p.images) ? [...p.images] : []);
+    setVideos(Array.isArray(p.videos) ? [...p.videos] : []);
+    setVideoUrlInput('');
+    setVideoTitleInput('');
+    setVideoError('');
+    setReplaceImageIdx(null);
     setPresetToAdd('');
     setUploadError('');
     setDescription(p.description);
     setOpen(true);
+  };
+
+  const uploadSingleImageFile = async (file: File): Promise<string> => {
+    const allowedMimes = new Set(['image/jpeg', 'image/png', 'image/webp']);
+    if (!allowedMimes.has(file.type)) {
+      throw new Error(`"${file.name}" is not supported. Use JPG, JPEG, PNG, or WebP.`);
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      throw new Error(`"${file.name}" exceeds the 5 MB limit.`);
+    }
+    const base64Data = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error(`Could not read "${file.name}".`));
+      reader.readAsDataURL(file);
+    });
+    const res = await apiRequest<{ ok: boolean; url: string }>('/api/admin/properties/upload-image', {
+      method: 'POST',
+      body: JSON.stringify({
+        originalName: file.name,
+        mimeType: file.type,
+        base64Data,
+      }),
+    });
+    return res.url;
   };
 
   const handleImageFilesSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -112,33 +164,10 @@ export function AdminPropertiesView({ data, onRefresh }: { data: WorkspacePayloa
     if (files.length === 0) return;
     setUploadError('');
     setUploadingImages(true);
-
-    const allowedMimes = new Set(['image/jpeg', 'image/png', 'image/webp']);
     const uploadedUrls: string[] = [];
-
     try {
       for (const file of files) {
-        if (!allowedMimes.has(file.type)) {
-          throw new Error(`"${file.name}" is not supported. Use JPG, JPEG, PNG, or WebP.`);
-        }
-        if (file.size > 5 * 1024 * 1024) {
-          throw new Error(`"${file.name}" exceeds the 5 MB limit.`);
-        }
-        const base64Data = await new Promise<string>((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(String(reader.result || ''));
-          reader.onerror = () => reject(new Error(`Could not read "${file.name}".`));
-          reader.readAsDataURL(file);
-        });
-        const res = await apiRequest<{ ok: boolean; url: string }>('/api/admin/properties/upload-image', {
-          method: 'POST',
-          body: JSON.stringify({
-            originalName: file.name,
-            mimeType: file.type,
-            base64Data,
-          }),
-        });
-        uploadedUrls.push(res.url);
+        uploadedUrls.push(await uploadSingleImageFile(file));
       }
       setImages((prev) => [...prev, ...uploadedUrls]);
       notify(`Uploaded ${uploadedUrls.length} image${uploadedUrls.length === 1 ? '' : 's'}.`, 'success');
@@ -149,6 +178,147 @@ export function AdminPropertiesView({ data, onRefresh }: { data: WorkspacePayloa
     } finally {
       setUploadingImages(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  const handleReplaceImageFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    const targetIdx = replaceImageIdx;
+    if (!file || targetIdx === null) return;
+    setUploadError('');
+    setUploadingImages(true);
+    try {
+      const nextUrl = await uploadSingleImageFile(file);
+      setImages((prev) => prev.map((url, idx) => (idx === targetIdx ? nextUrl : url)));
+      notify(`Replaced image ${targetIdx + 1}.`, 'success');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Could not replace image.';
+      setUploadError(msg);
+      notify(msg, 'error');
+    } finally {
+      setUploadingImages(false);
+      setReplaceImageIdx(null);
+      if (replaceFileInputRef.current) replaceFileInputRef.current.value = '';
+    }
+  };
+
+  const handleAddVideoUrl = () => {
+    setVideoError('');
+    const parsed = parseAndNormalizeVideoUrl(videoUrlInput);
+    if (!parsed.ok) {
+      setVideoError(parsed.error);
+      return;
+    }
+    if (videos.length >= 10) {
+      setVideoError('Maximum of 10 videos per property.');
+      return;
+    }
+    if (videos.some((v) => v.url === parsed.normalizedUrl)) {
+      setVideoError('This video URL is already added.');
+      return;
+    }
+    const item: PropertyVideoItem = {
+      id: `vid-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      source: 'url',
+      provider: parsed.provider,
+      url: parsed.normalizedUrl,
+      title: videoTitleInput.trim() || `${title.trim() || 'Property'} Video Tour`,
+      createdAt: new Date().toISOString(),
+    };
+    setVideos((prev) => [...prev, item]);
+    setVideoUrlInput('');
+    setVideoTitleInput('');
+    notify(`Added ${getVideoSourceLabel(item)}.`, 'success');
+  };
+
+  const handleVideoFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setVideoError('');
+    const ext = file.name.slice(file.name.lastIndexOf('.')).toLowerCase();
+    const expectedMime = ALLOWED_VIDEO_MIME_BY_EXT[ext];
+    if (!expectedMime || (file.type && file.type !== expectedMime)) {
+      setVideoError('Unsupported video format. Please upload an MP4, WebM, or MOV file.');
+      if (videoFileInputRef.current) videoFileInputRef.current.value = '';
+      return;
+    }
+    if (file.size <= 0 || file.size > MAX_PROPERTY_VIDEO_BYTES) {
+      setVideoError('Video must be 50 MB or smaller.');
+      if (videoFileInputRef.current) videoFileInputRef.current.value = '';
+      return;
+    }
+    if (videos.length >= 10) {
+      setVideoError('Maximum of 10 videos per property.');
+      if (videoFileInputRef.current) videoFileInputRef.current.value = '';
+      return;
+    }
+
+    setUploadingVideo(true);
+    try {
+      const signed = await apiRequest<{
+        ok: boolean;
+        signedUrl: string;
+        path: string;
+        publicUrl: string;
+        mimeType: string;
+      }>('/api/admin/properties/video-upload-url', {
+        method: 'POST',
+        body: JSON.stringify({
+          originalName: file.name,
+          mimeType: expectedMime,
+          sizeBytes: file.size,
+        }),
+      });
+
+      const putRes = await fetch(signed.signedUrl, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': expectedMime,
+          'cache-control': 'max-age=3600',
+          'x-upsert': 'false',
+        },
+        body: file,
+      });
+
+      if (!putRes.ok) {
+        throw new Error(`Direct upload to storage failed (${putRes.status}). Check Supabase Storage permissions and try again.`);
+      }
+
+      const item: PropertyVideoItem = {
+        id: `vid-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        source: 'upload',
+        provider: 'supabase',
+        url: signed.publicUrl,
+        title: videoTitleInput.trim() || file.name.replace(/\.[^.]+$/, ''),
+        mimeType: expectedMime,
+        sizeBytes: file.size,
+        storage: 'supabase',
+        storagePath: signed.path,
+        createdAt: new Date().toISOString(),
+      };
+      setVideos((prev) => [...prev, item]);
+      setVideoTitleInput('');
+      notify('Video uploaded to persistent Supabase Storage.', 'success');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Video upload failed.';
+      setVideoError(msg);
+      notify(msg, 'error');
+    } finally {
+      setUploadingVideo(false);
+      if (videoFileInputRef.current) videoFileInputRef.current.value = '';
+    }
+  };
+
+  const removeVideo = (index: number) => {
+    const target = videos[index];
+    setVideos((prev) => prev.filter((_, i) => i !== index));
+    // Clean up only newly uploaded unsaved files; saved references stay untouched until property save
+    const savedOnProperty = (editing?.videos || []).some((v) => v.storagePath === target?.storagePath);
+    if (target?.storagePath && !savedOnProperty) {
+      void apiRequest('/api/admin/properties/video', {
+        method: 'DELETE',
+        body: JSON.stringify({ storagePath: target.storagePath }),
+      }).catch(() => {});
     }
   };
 
@@ -174,8 +344,8 @@ export function AdminPropertiesView({ data, onRefresh }: { data: WorkspacePayloa
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (images.length === 0) {
-      notify('Please add at least one property image before saving.', 'error');
+    if (images.length + videos.length === 0) {
+      notify('Please add at least one property photo or one property video before saving.', 'error');
       return;
     }
     const payload = {
@@ -195,6 +365,7 @@ export function AdminPropertiesView({ data, onRefresh }: { data: WorkspacePayloa
       description,
       features: editing?.features || ['Gated Security', 'Paved Access Road', 'Estate Drainage'],
       images,
+      videos,
       paymentOptionIds: editing?.paymentOptionIds || ['plan-outright', 'plan-deposit-balance'],
       availability,
       featured: editing?.featured || false,
@@ -264,7 +435,13 @@ export function AdminPropertiesView({ data, onRefresh }: { data: WorkspacePayloa
             {data.properties.map((p) => (
               <tr key={p.id} className="hover:bg-[#F3F6FC]">
                 <td className="px-4 py-3 font-mono text-xs text-[#0B1530] whitespace-nowrap">{p.referenceCode}</td>
-                <td className="px-4 py-3"><div className="font-semibold">{p.title}</div><div className="text-xs text-[#64748B]">{p.propertyType} · {p.listingType}</div></td>
+                <td className="px-4 py-3">
+                  <div className="font-semibold">{p.title}</div>
+                  <div className="text-xs text-[#64748B]">
+                    {p.propertyType} · {p.listingType} · {p.images.length} photo{p.images.length === 1 ? '' : 's'}
+                    {p.videos && p.videos.length > 0 ? ` · ${p.videos.length} video${p.videos.length === 1 ? '' : 's'}` : ''}
+                  </div>
+                </td>
                 <td className="px-4 py-3 text-xs">{p.phase}</td>
                 <td className="px-4 py-3 text-right font-semibold tabular-nums">{formatNaira(p.price)}</td>
                 <td className="px-4 py-3"><StatusText status={p.availability} /></td>
@@ -384,6 +561,13 @@ export function AdminPropertiesView({ data, onRefresh }: { data: WorkspacePayloa
                   onChange={handleImageFilesSelected}
                   className="hidden"
                 />
+                <input
+                  ref={replaceFileInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={handleReplaceImageFile}
+                  className="hidden"
+                />
                 <Button
                   type="button"
                   size="sm"
@@ -398,7 +582,7 @@ export function AdminPropertiesView({ data, onRefresh }: { data: WorkspacePayloa
             </div>
 
             <p className="text-[11px] text-[#475569] leading-relaxed">
-              Recommended image size: <strong>1200 × 900 pixels (4:3)</strong>. Main gallery: <strong>1600 × 1200 px</strong>. Banner: <strong>1920 × 1080 px (16:9)</strong>. Images will be automatically fitted into the property card. Accepts JPG, JPEG, PNG, or WebP (max 5 MB each).
+              Recommended image size: <strong>1200 × 900 pixels (4:3)</strong>. Main gallery: <strong>1600 × 1200 px</strong>. Banner: <strong>1920 × 1080 px (16:9)</strong>. Accepts JPG, JPEG, PNG, or WebP (max 5 MB each). Save photos only, video only, or both.
             </p>
 
             {uploadError && (
@@ -432,15 +616,28 @@ export function AdminPropertiesView({ data, onRefresh }: { data: WorkspacePayloa
                         <X className="w-3.5 h-3.5" />
                       </button>
                     </div>
-                    {idx !== 0 && (
+                    <div className="flex divide-x divide-[#E2E8F0]">
+                      {idx !== 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setCoverImage(idx)}
+                          className="flex-1 py-1.5 text-[11px] font-semibold text-[#2F6BFF] hover:bg-[#F3F6FC] flex items-center justify-center gap-1 cursor-pointer"
+                        >
+                          <Star className="w-3 h-3" /> Cover
+                        </button>
+                      )}
                       <button
                         type="button"
-                        onClick={() => setCoverImage(idx)}
-                        className="w-full py-1.5 text-[11px] font-semibold text-[#2F6BFF] hover:bg-[#F3F6FC] flex items-center justify-center gap-1 cursor-pointer"
+                        disabled={uploadingImages}
+                        onClick={() => {
+                          setReplaceImageIdx(idx);
+                          replaceFileInputRef.current?.click();
+                        }}
+                        className="flex-1 py-1.5 text-[11px] font-semibold text-[#334155] hover:bg-[#F3F6FC] flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50"
                       >
-                        <Star className="w-3 h-3" /> Set as Cover
+                        <RefreshCw className="w-3 h-3" /> Replace
                       </button>
-                    )}
+                    </div>
                   </div>
                 ))}
               </div>
@@ -461,12 +658,140 @@ export function AdminPropertiesView({ data, onRefresh }: { data: WorkspacePayloa
             </div>
           </div>
 
+          {/* Optional Property Videos Manager (Upload via Signed Supabase URL or External Video Link) */}
+          <div className="sm:col-span-2 space-y-3 rounded-xl bg-[#F3F6FC] border border-[#E2E8F0] p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Video className="w-4 h-4 text-[#2F6BFF]" />
+                <span className="text-xs font-semibold text-[#0F172A]">
+                  Property Videos ({videos.length})
+                </span>
+                <span className="text-[11px] text-[#64748B]">Optional</span>
+              </div>
+              <div className="inline-flex rounded-lg bg-white border border-[#DCE5F4] p-0.5 text-[11px] font-semibold">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setVideoTab('upload');
+                    setVideoError('');
+                  }}
+                  className={`px-2.5 py-1 rounded-md cursor-pointer transition-colors ${
+                    videoTab === 'upload' ? 'bg-[#2F6BFF] text-white' : 'text-[#475467] hover:text-[#0B1530]'
+                  }`}
+                >
+                  Upload Video
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setVideoTab('url');
+                    setVideoError('');
+                  }}
+                  className={`px-2.5 py-1 rounded-md cursor-pointer transition-colors ${
+                    videoTab === 'url' ? 'bg-[#2F6BFF] text-white' : 'text-[#475467] hover:text-[#0B1530]'
+                  }`}
+                >
+                  Video URL
+                </button>
+              </div>
+            </div>
+
+            <TextInput
+              value={videoTitleInput}
+              onChange={(e) => setVideoTitleInput(e.target.value)}
+              placeholder="Optional video label (e.g. Exterior Walkthrough)"
+              className="py-2 text-xs"
+            />
+
+            {videoTab === 'upload' ? (
+              <div className="space-y-2">
+                <input
+                  ref={videoFileInputRef}
+                  type="file"
+                  accept="video/mp4,video/webm,video/quicktime"
+                  onChange={handleVideoFileSelected}
+                  className="hidden"
+                />
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={uploadingVideo}
+                    onClick={() => videoFileInputRef.current?.click()}
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    {uploadingVideo ? 'Uploading Video...' : 'Choose Video File'}
+                  </Button>
+                  <span className="text-[11px] text-[#475569]">
+                    MP4, WebM, or MOV · max 50 MB · stored in Supabase Storage (property-videos)
+                  </span>
+                </div>
+              </div>
+            ) : (
+              <div className="flex flex-col sm:flex-row gap-2">
+                <TextInput
+                  type="url"
+                  value={videoUrlInput}
+                  onChange={(e) => setVideoUrlInput(e.target.value)}
+                  placeholder="https://youtube.com/watch?v=... or Vimeo or direct .mp4 URL"
+                  className="flex-1 py-2 text-xs"
+                />
+                <Button type="button" size="sm" variant="outline" onClick={handleAddVideoUrl}>
+                  <Link2 className="w-3.5 h-3.5" />
+                  Add Link
+                </Button>
+              </div>
+            )}
+
+            {videoError && (
+              <div className="rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-700">
+                {videoError}
+              </div>
+            )}
+
+            {videos.length > 0 && (
+              <div className="grid sm:grid-cols-2 gap-3">
+                {videos.map((v, idx) => (
+                  <div key={v.id} className="rounded-xl overflow-hidden border border-[#E2E8F0] bg-white">
+                    <div className="aspect-video bg-[#0B1530]">
+                      <PropertyVideoPlayer video={v} title={v.title || title} className="w-full h-full" />
+                    </div>
+                    <div className="p-2.5 flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-[#0B1530] truncate">
+                          {v.title || `Video ${idx + 1}`}
+                        </p>
+                        <p className="text-[11px] text-[#2F6BFF] font-medium">
+                          {getVideoSourceLabel(v)}
+                          {v.sizeBytes ? ` · ${(v.sizeBytes / (1024 * 1024)).toFixed(1)} MB` : ''}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        aria-label="Remove video"
+                        onClick={() => removeVideo(idx)}
+                        className="p-1.5 rounded-lg text-red-600 hover:bg-red-50 cursor-pointer shrink-0"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
           <div className="sm:col-span-2"><FieldLabel>Description</FieldLabel><TextAreaInput rows={3} value={description} onChange={(e) => setDescription(e.target.value)} /></div>
           <label className="sm:col-span-2 flex items-center gap-2 text-xs text-[#334155]">
             <input type="checkbox" checked={isDemoRecord} onChange={(e) => setIsDemoRecord(e.target.checked)} className="accent-[#2F6BFF]" />
             Mark as demonstration record (uncheck when verified company inventory)
           </label>
-          <div className="sm:col-span-2"><Button type="submit" disabled={uploadingImages} className="w-full">{editing ? 'Save Changes' : 'Create Property'}</Button></div>
+          <div className="sm:col-span-2">
+            <Button type="submit" disabled={uploadingImages || uploadingVideo} className="w-full">
+              {editing ? 'Save Changes' : 'Create Property'}
+            </Button>
+          </div>
         </form>
       </Modal>
     </div>

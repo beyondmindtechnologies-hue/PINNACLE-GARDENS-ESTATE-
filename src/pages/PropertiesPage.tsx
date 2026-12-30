@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Bath, BedDouble, Calculator, MapPin, Maximize2, Search, SlidersHorizontal } from 'lucide-react';
+import { Bath, BedDouble, Calculator, MapPin, Maximize2, Search, SlidersHorizontal, Video } from 'lucide-react';
 import { CustomerLayout } from '../components/PortalLayout.tsx';
 import { Button, EmptyState, FieldLabel, Modal, SafeImage, SelectInput, StatusText, TextInput } from '../components/ui.tsx';
+import { PropertyVideoPoster } from '../components/PropertyVideo.tsx';
 import { PurchaseEnquiryWizard, RentalEnquiryForm } from '../components/EnquiryWizard.tsx';
 import { apiRequest } from '../lib/api.ts';
 import { fetchPublicConfig } from '../lib/publicConfigCache.ts';
@@ -269,19 +270,39 @@ export function PropertiesPage() {
                 className="group pge-card pge-card-hover overflow-hidden flex flex-col"
               >
                 <Link to={`/properties/${prop.id}`} className="relative aspect-[4/3] overflow-hidden bg-[#E5ECF6] block">
-                  <SafeImage
-                    src={prop.images[0]}
-                    fallbackSrcs={prop.images.slice(1)}
-                    alt={prop.title}
-                    variant="thumb"
-                    loading={idx < 3 ? 'eager' : 'lazy'}
-                    width={640}
-                    height={480}
-                    className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-                  />
+                  {prop.images.length > 0 ? (
+                    <SafeImage
+                      src={prop.images[0]}
+                      fallbackSrcs={prop.images.slice(1)}
+                      alt={prop.title}
+                      variant="thumb"
+                      loading={idx < 3 ? 'eager' : 'lazy'}
+                      width={640}
+                      height={480}
+                      className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                    />
+                  ) : prop.videos && prop.videos.length > 0 ? (
+                    <PropertyVideoPoster
+                      video={prop.videos[0]}
+                      title={prop.title}
+                      className="w-full h-full"
+                    />
+                  ) : (
+                    <SafeImage
+                      src=""
+                      alt={prop.title}
+                      className="w-full h-full"
+                    />
+                  )}
                   <span className="absolute top-3 left-3 px-2.5 py-1 rounded-lg bg-[#0B1530]/82 backdrop-blur-xs text-white text-xs font-medium">
                     {prop.listingType === 'Sale' ? 'For Sale' : prop.listingType === 'Rent' ? 'For Rent' : prop.listingType}
                   </span>
+                  {prop.videos && prop.videos.length > 0 && (
+                    <span className="absolute top-3 right-3 inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#2F6BFF]/92 backdrop-blur-xs text-white text-xs font-medium">
+                      <Video className="w-3.5 h-3.5" />
+                      {prop.videos.length > 1 ? `${prop.videos.length} Videos` : 'Video'}
+                    </span>
+                  )}
                 </Link>
 
                 <div className="p-5 flex-1 flex flex-col">

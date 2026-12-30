@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
 export const SUPABASE_PROPERTY_BUCKET = 'property-images';
+export const SUPABASE_PROPERTY_VIDEOS_BUCKET = 'property-videos';
 export const SUPABASE_REPORTS_BUCKET = 'report-attachments';
 export const SUPABASE_STATE_TABLE = 'app_state_records';
 export const SUPABASE_REVOKED_TOKENS_TABLE = 'revoked_tokens';
@@ -23,6 +24,7 @@ export interface SupabaseHealthResult {
   revokedTokensTableReady: boolean;
   buckets: {
     propertyImages: boolean;
+    propertyVideos: boolean;
     reportAttachments: boolean;
   };
   authHardening: {
@@ -171,7 +173,7 @@ export async function checkSupabaseHealth(): Promise<SupabaseHealthResult> {
       schemaReady: false,
       appStateTableReady: false,
       revokedTokensTableReady: false,
-      buckets: { propertyImages: false, reportAttachments: false },
+      buckets: { propertyImages: false, propertyVideos: false, reportAttachments: false },
       authHardening,
       message: `Missing server environment variable(s): ${env.missingVars.join(', ')}. Currently running on the built-in Express store.`,
     };
@@ -186,7 +188,7 @@ export async function checkSupabaseHealth(): Promise<SupabaseHealthResult> {
       schemaReady: false,
       appStateTableReady: false,
       revokedTokensTableReady: false,
-      buckets: { propertyImages: false, reportAttachments: false },
+      buckets: { propertyImages: false, propertyVideos: false, reportAttachments: false },
       authHardening,
       message: reason || 'Unable to initialize Supabase client. Verify VITE_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY.',
     };
@@ -208,6 +210,7 @@ export async function checkSupabaseHealth(): Promise<SupabaseHealthResult> {
 
     const bucketNames = new Set((bucketsRes.data || []).map((b) => b.name));
     const propertyImages = bucketNames.has(SUPABASE_PROPERTY_BUCKET);
+    const propertyVideos = bucketNames.has(SUPABASE_PROPERTY_VIDEOS_BUCKET);
     const reportAttachments = bucketNames.has(SUPABASE_REPORTS_BUCKET);
 
     if (!schemaReady) {
@@ -218,7 +221,7 @@ export async function checkSupabaseHealth(): Promise<SupabaseHealthResult> {
         schemaReady: false,
         appStateTableReady,
         revokedTokensTableReady,
-        buckets: { propertyImages, reportAttachments },
+        buckets: { propertyImages, propertyVideos, reportAttachments },
         authHardening,
         message: `Connected to Supabase, but tables are missing or inaccessible: ${schemaErrors.join(' | ')}. Run /supabase/schema.sql in your Supabase SQL Editor.`,
       };
@@ -226,6 +229,7 @@ export async function checkSupabaseHealth(): Promise<SupabaseHealthResult> {
 
     const missingBuckets: string[] = [];
     if (!propertyImages) missingBuckets.push(SUPABASE_PROPERTY_BUCKET);
+    if (!propertyVideos) missingBuckets.push(SUPABASE_PROPERTY_VIDEOS_BUCKET);
     if (!reportAttachments) missingBuckets.push(SUPABASE_REPORTS_BUCKET);
 
     const pendingItems: string[] = [];
@@ -240,12 +244,12 @@ export async function checkSupabaseHealth(): Promise<SupabaseHealthResult> {
       schemaReady: true,
       appStateTableReady,
       revokedTokensTableReady,
-      buckets: { propertyImages, reportAttachments },
+      buckets: { propertyImages, propertyVideos, reportAttachments },
       authHardening,
       message:
         pendingItems.length > 0
-          ? `Supabase database connected. Still needed for full durable persistence: ${pendingItems.join('; ')}. Run supabase/migrations/001_persistence_and_rls.sql in Supabase SQL Editor after review.`
-          : 'Supabase database, durable persistence tables (app_state_records, revoked_tokens), and both Storage buckets (property-images, report-attachments) are connected and ready.',
+          ? `Supabase database connected. Still needed for full durable persistence: ${pendingItems.join('; ')}.`
+          : 'Supabase database, durable persistence tables (app_state_records, revoked_tokens), and all Storage buckets (property-images, property-videos, report-attachments) are connected and ready.',
     };
   } catch (err) {
     return {
@@ -255,7 +259,7 @@ export async function checkSupabaseHealth(): Promise<SupabaseHealthResult> {
       schemaReady: false,
       appStateTableReady: false,
       revokedTokensTableReady: false,
-      buckets: { propertyImages: false, reportAttachments: false },
+      buckets: { propertyImages: false, propertyVideos: false, reportAttachments: false },
       authHardening,
       message: err instanceof Error ? `Supabase connection check failed: ${err.message}` : 'Unable to reach Supabase right now.',
     };
@@ -284,6 +288,67 @@ export async function uploadPropertyImageToSupabase(
     .from(SUPABASE_PROPERTY_BUCKET)
     .getPublicUrl(storedFilename);
   return { ok: true, publicUrl: data.publicUrl };
+}
+
+export async function createPropertyVideoSignedUpload(
+  storedFilename: string
+): Promise<
+  | { ok: true; signedUrl: string; token: string; path: string; publicUrl: string }
+  | { ok: false; error: string }
+> {
+  const client = getSupabaseAdmin();
+  if (!client) {
+    return {
+      ok: false,
+      error:
+        'Supabase Storage is not configured. Direct video uploads require persistent Supabase Storage (property-videos bucket). You can paste a YouTube, Vimeo, or direct HTTPS video URL instead.',
+    };
+  }
+
+  // Ensure the property-videos bucket exists before issuing a signed upload URL
+  const listRes = await client.storage.listBuckets();
+  const hasBucket = (listRes.data || []).some((b) => b.name === SUPABASE_PROPERTY_VIDEOS_BUCKET);
+  if (!hasBucket) {
+    const createRes = await client.storage.createBucket(SUPABASE_PROPERTY_VIDEOS_BUCKET, {
+      public: true,
+      fileSizeLimit: 50 * 1024 * 1024,
+      allowedMimeTypes: ['video/mp4', 'video/webm', 'video/quicktime'],
+    });
+    if (createRes.error && !/already exists/i.test(createRes.error.message)) {
+      return { ok: false, error: `Could not prepare video storage bucket: ${createRes.error.message}` };
+    }
+  }
+
+  const { data, error } = await client.storage
+    .from(SUPABASE_PROPERTY_VIDEOS_BUCKET)
+    .createSignedUploadUrl(storedFilename, { upsert: false });
+  if (error || !data) {
+    return { ok: false, error: error?.message || 'Unable to generate video upload URL.' };
+  }
+
+  const { data: publicData } = client.storage
+    .from(SUPABASE_PROPERTY_VIDEOS_BUCKET)
+    .getPublicUrl(data.path);
+
+  return {
+    ok: true,
+    signedUrl: data.signedUrl,
+    token: data.token,
+    path: data.path,
+    publicUrl: publicData.publicUrl,
+  };
+}
+
+export async function deletePropertyVideoFromSupabase(
+  storagePath: string
+): Promise<{ ok: boolean; error?: string }> {
+  const client = getSupabaseAdmin();
+  if (!client) return { ok: false, error: 'Supabase Storage is not configured.' };
+  const { error } = await client.storage
+    .from(SUPABASE_PROPERTY_VIDEOS_BUCKET)
+    .remove([storagePath]);
+  if (error) return { ok: false, error: error.message };
+  return { ok: true };
 }
 
 export async function uploadReportAttachmentToSupabase(
@@ -354,6 +419,12 @@ export async function ensureSupabaseBuckets(): Promise<{
       public: true,
       fileSizeLimit: 5 * 1024 * 1024,
       allowedMimeTypes: ['image/jpeg', 'image/png', 'image/webp'],
+    },
+    {
+      name: SUPABASE_PROPERTY_VIDEOS_BUCKET,
+      public: true,
+      fileSizeLimit: 50 * 1024 * 1024,
+      allowedMimeTypes: ['video/mp4', 'video/webm', 'video/quicktime'],
     },
     {
       name: SUPABASE_REPORTS_BUCKET,

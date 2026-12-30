@@ -107,7 +107,11 @@ export function AdminStaffView({ data, onRefresh }: { data: WorkspacePayload; on
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await apiRequest('/api/admin/staff', {
+      const res = await apiRequest<{
+        staff: SafeUser;
+        persistence?: { mode: 'supabase' | 'local_json'; tableReady: boolean; lastSyncedAt: string | null };
+        warning?: string;
+      }>('/api/admin/staff', {
         method: 'POST',
         body: JSON.stringify({
           staffId: staffId.trim(),
@@ -122,7 +126,15 @@ export function AdminStaffView({ data, onRefresh }: { data: WorkspacePayload; on
           tempPassword,
         }),
       });
-      notify('Staff account created with mandatory first-login password change.', 'success');
+      if (res.warning || (res.persistence && res.persistence.mode !== 'supabase')) {
+        notify(
+          res.warning ||
+            'Staff account saved to local storage only. Connect Supabase on both environments so it works on the live site.',
+          'info'
+        );
+      } else {
+        notify('Staff account created with mandatory first-login password change.', 'success');
+      }
       setOpen(false);
       setStaffId('');
       setFullName('');
@@ -154,11 +166,23 @@ export function AdminStaffView({ data, onRefresh }: { data: WorkspacePayload; on
     e.preventDefault();
     if (!editingStaff) return;
     try {
-      await apiRequest(`/api/admin/staff/${editingStaff.id}`, {
+      const res = await apiRequest<{
+        staff: SafeUser;
+        persistence?: { mode: 'supabase' | 'local_json'; tableReady: boolean; lastSyncedAt: string | null };
+        warning?: string;
+      }>(`/api/admin/staff/${editingStaff.id}`, {
         method: 'PATCH',
         body: JSON.stringify(editForm),
       });
-      notify(`Updated ${editForm.fullName}.`, 'success');
+      if (res.warning || (res.persistence && res.persistence.mode !== 'supabase')) {
+        notify(
+          res.warning ||
+            `Updated ${editForm.fullName} in local storage only (Supabase not connected).`,
+          'info'
+        );
+      } else {
+        notify(`Updated ${editForm.fullName}.`, 'success');
+      }
       setEditingStaff(null);
       await onRefresh();
     } catch (err) {
@@ -858,6 +882,7 @@ interface SupabaseStatusResponse {
   revokedTokensTableReady?: boolean;
   buckets: {
     propertyImages: boolean;
+    propertyVideos?: boolean;
     reportAttachments: boolean;
   };
   authHardening?: {
@@ -894,10 +919,11 @@ function SupabaseStatusCard() {
           Boolean(res.appStateTableReady) &&
           Boolean(res.revokedTokensTableReady) &&
           res.buckets.propertyImages &&
+          Boolean(res.buckets.propertyVideos) &&
           res.buckets.reportAttachments;
         notify(
           allReady
-            ? 'Supabase database, durable persistence, and Storage buckets are ready.'
+            ? 'Supabase database, durable persistence, and all Storage buckets are ready.'
             : 'Supabase check completed — see status details below.',
           allReady ? 'success' : 'info'
         );
@@ -961,11 +987,13 @@ function SupabaseStatusCard() {
 
   const bucketRows = [
     { name: 'property-images', ok: status?.buckets.propertyImages ?? false, note: 'Public · max 5 MB · JPG/PNG/WebP' },
+    { name: 'property-videos', ok: status?.buckets.propertyVideos ?? false, note: 'Public · max 50 MB · MP4/WebM/MOV' },
     { name: 'report-attachments', ok: status?.buckets.reportAttachments ?? false, note: 'Private · max 5 MB · PDF/JPG/PNG/DOCX' },
   ];
 
   const missingBuckets = Boolean(
-    status?.connected && (!status.buckets.propertyImages || !status.buckets.reportAttachments)
+    status?.connected &&
+      (!status.buckets.propertyImages || !status.buckets.propertyVideos || !status.buckets.reportAttachments)
   );
   const fullyReady = Boolean(
     status?.connected &&
@@ -973,6 +1001,7 @@ function SupabaseStatusCard() {
       status.appStateTableReady &&
       status.revokedTokensTableReady &&
       status.buckets.propertyImages &&
+      status.buckets.propertyVideos &&
       status.buckets.reportAttachments
   );
 
