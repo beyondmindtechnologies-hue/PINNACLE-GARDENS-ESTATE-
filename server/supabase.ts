@@ -6,22 +6,25 @@ export const SUPABASE_REPORTS_BUCKET = 'report-attachments';
 export const SUPABASE_STATE_TABLE = 'app_state_records';
 export const SUPABASE_REVOKED_TOKENS_TABLE = 'revoked_tokens';
 export const SUPABASE_RATE_LIMITS_TABLE = 'auth_rate_limits';
+export const SUPABASE_STAFF_INVITATIONS_TABLE = 'staff_invitations';
 
 export interface SupabaseEnvStatus {
   hasUrl: boolean;
   hasAnonKey: boolean;
   hasServiceRoleKey: boolean;
   serverReady: boolean;
+  emailOtpReady: boolean;
   missingVars: string[];
 }
 
 export interface SupabaseHealthResult {
   env: SupabaseEnvStatus;
   connected: boolean;
-  mode: 'supabase' | 'local_json';
+  mode: 'supabase' | 'local_json' | 'supabase_unavailable';
   schemaReady: boolean;
   appStateTableReady: boolean;
   revokedTokensTableReady: boolean;
+  staffInvitationsTableReady: boolean;
   buckets: {
     propertyImages: boolean;
     propertyVideos: boolean;
@@ -32,6 +35,7 @@ export interface SupabaseHealthResult {
     envCeoConfigured: boolean;
     rateLimitingEnabled: boolean;
     tokenRevocationEnabled: boolean;
+    emailOtpReady: boolean;
   };
   message: string;
 }
@@ -56,7 +60,7 @@ function getSupabaseUrl(): string {
 }
 
 function getSupabaseAnonKey(): string {
-  return cleanEnvValue(process.env.VITE_SUPABASE_ANON_KEY);
+  return cleanEnvValue(process.env.SUPABASE_ANON_KEY) || cleanEnvValue(process.env.VITE_SUPABASE_ANON_KEY);
 }
 
 function getSupabaseServiceRoleKey(): string {
@@ -99,8 +103,8 @@ export function getSupabaseEnvStatus(): SupabaseEnvStatus {
   const hasAnonKey = Boolean(getSupabaseAnonKey());
   const hasServiceRoleKey = Boolean(getSupabaseServiceRoleKey());
   const missingVars: string[] = [];
-  if (!hasUrl) missingVars.push('VITE_SUPABASE_URL');
-  if (!hasAnonKey) missingVars.push('VITE_SUPABASE_ANON_KEY');
+  if (!hasUrl) missingVars.push('SUPABASE_URL / VITE_SUPABASE_URL');
+  if (!hasAnonKey) missingVars.push('SUPABASE_ANON_KEY / VITE_SUPABASE_ANON_KEY');
   if (!hasServiceRoleKey) missingVars.push('SUPABASE_SERVICE_ROLE_KEY');
 
   return {
@@ -108,8 +112,28 @@ export function getSupabaseEnvStatus(): SupabaseEnvStatus {
     hasAnonKey,
     hasServiceRoleKey,
     serverReady: hasUrl && hasServiceRoleKey,
+    emailOtpReady: hasUrl && hasAnonKey && hasServiceRoleKey,
     missingVars,
   };
+}
+
+export function isSupabaseEmailOtpConfigured(): boolean {
+  return getSupabaseEnvStatus().emailOtpReady;
+}
+
+export function createSupabaseAnonClient(): SupabaseClient | null {
+  const rawUrl = getSupabaseUrl();
+  const anonKey = getSupabaseAnonKey();
+  if (!rawUrl || !anonKey) return null;
+  if (diagnoseSupabaseUrl(rawUrl)) return null;
+  const normalizedUrl = new URL(rawUrl).origin;
+  return createClient(normalizedUrl, anonKey, {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+    },
+  });
 }
 
 function resolveSupabaseAdmin(): { client: SupabaseClient | null; reason: string | null } {
@@ -159,23 +183,30 @@ function getAuthHardeningFlags() {
     envCeoConfigured: Boolean(process.env.CEO_ADMIN_PASSCODE?.trim()),
     rateLimitingEnabled: true,
     tokenRevocationEnabled: true,
+    emailOtpReady: isSupabaseEmailOtpConfigured(),
   };
 }
 
 export async function checkSupabaseHealth(): Promise<SupabaseHealthResult> {
   const env = getSupabaseEnvStatus();
   const authHardening = getAuthHardeningFlags();
+  const requireSupabase = Boolean(process.env.VERCEL) || process.env.REQUIRE_SUPABASE === 'true';
   if (!env.serverReady) {
     return {
       env,
       connected: false,
-      mode: 'local_json',
+      mode: requireSupabase ? 'supabase_unavailable' : 'local_json',
       schemaReady: false,
       appStateTableReady: false,
       revokedTokensTableReady: false,
+      staffInvitationsTableReady: false,
       buckets: { propertyImages: false, propertyVideos: false, reportAttachments: false },
       authHardening,
-      message: `Missing server environment variable(s): ${env.missingVars.join(', ')}. Currently running on the built-in Express store.`,
+      message: `Missing server environment variable(s): ${env.missingVars.join(', ')}.${
+        requireSupabase
+          ? ' Production requires Supabase — writes are blocked until configured.'
+          : ' Currently running on local Express store.'
+      }`,
     };
   }
 
@@ -184,29 +215,33 @@ export async function checkSupabaseHealth(): Promise<SupabaseHealthResult> {
     return {
       env,
       connected: false,
-      mode: 'local_json',
+      mode: requireSupabase ? 'supabase_unavailable' : 'local_json',
       schemaReady: false,
       appStateTableReady: false,
       revokedTokensTableReady: false,
+      staffInvitationsTableReady: false,
       buckets: { propertyImages: false, propertyVideos: false, reportAttachments: false },
       authHardening,
-      message: reason || 'Unable to initialize Supabase client. Verify VITE_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY.',
+      message: reason || 'Unable to initialize Supabase client. Verify SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY.',
     };
   }
 
   try {
-    const [profilesCheck, propertiesCheck, stateTableCheck, revokedCheck, bucketsRes] = await Promise.all([
-      client.from('profiles').select('id', { head: true, count: 'exact' }),
-      client.from('properties').select('id', { head: true, count: 'exact' }),
-      client.from(SUPABASE_STATE_TABLE).select('record_id', { head: true, count: 'exact' }),
-      client.from(SUPABASE_REVOKED_TOKENS_TABLE).select('jti', { head: true, count: 'exact' }),
-      client.storage.listBuckets(),
-    ]);
+    const [profilesCheck, propertiesCheck, stateTableCheck, revokedCheck, inviteCheck, bucketsRes] =
+      await Promise.all([
+        client.from('profiles').select('id', { head: true, count: 'exact' }),
+        client.from('properties').select('id', { head: true, count: 'exact' }),
+        client.from(SUPABASE_STATE_TABLE).select('record_id', { head: true, count: 'exact' }),
+        client.from(SUPABASE_REVOKED_TOKENS_TABLE).select('jti', { head: true, count: 'exact' }),
+        client.from(SUPABASE_STAFF_INVITATIONS_TABLE).select('id', { head: true, count: 'exact' }),
+        client.storage.listBuckets(),
+      ]);
 
     const schemaErrors = [profilesCheck.error?.message, propertiesCheck.error?.message].filter(Boolean);
     const schemaReady = schemaErrors.length === 0;
     const appStateTableReady = !stateTableCheck.error;
     const revokedTokensTableReady = !revokedCheck.error;
+    const staffInvitationsTableReady = !inviteCheck.error;
 
     const bucketNames = new Set((bucketsRes.data || []).map((b) => b.name));
     const propertyImages = bucketNames.has(SUPABASE_PROPERTY_BUCKET);
@@ -217,10 +252,11 @@ export async function checkSupabaseHealth(): Promise<SupabaseHealthResult> {
       return {
         env,
         connected: true,
-        mode: 'local_json',
+        mode: requireSupabase ? 'supabase_unavailable' : 'local_json',
         schemaReady: false,
         appStateTableReady,
         revokedTokensTableReady,
+        staffInvitationsTableReady,
         buckets: { propertyImages, propertyVideos, reportAttachments },
         authHardening,
         message: `Connected to Supabase, but tables are missing or inaccessible: ${schemaErrors.join(' | ')}. Run /supabase/schema.sql in your Supabase SQL Editor.`,
@@ -233,32 +269,35 @@ export async function checkSupabaseHealth(): Promise<SupabaseHealthResult> {
     if (!reportAttachments) missingBuckets.push(SUPABASE_REPORTS_BUCKET);
 
     const pendingItems: string[] = [];
-    if (!appStateTableReady) pendingItems.push(`table ${SUPABASE_STATE_TABLE}`);
-    if (!revokedTokensTableReady) pendingItems.push(`table ${SUPABASE_REVOKED_TOKENS_TABLE}`);
+    if (!appStateTableReady) pendingItems.push(`table ${SUPABASE_STATE_TABLE} (migration 001)`);
+    if (!revokedTokensTableReady) pendingItems.push(`table ${SUPABASE_REVOKED_TOKENS_TABLE} (migration 001)`);
+    if (!staffInvitationsTableReady) pendingItems.push(`table ${SUPABASE_STAFF_INVITATIONS_TABLE} (migration 003)`);
     if (missingBuckets.length > 0) pendingItems.push(`bucket(s) ${missingBuckets.join(', ')}`);
 
     return {
       env,
       connected: true,
-      mode: appStateTableReady ? 'supabase' : 'local_json',
+      mode: appStateTableReady ? 'supabase' : requireSupabase ? 'supabase_unavailable' : 'local_json',
       schemaReady: true,
       appStateTableReady,
       revokedTokensTableReady,
+      staffInvitationsTableReady,
       buckets: { propertyImages, propertyVideos, reportAttachments },
       authHardening,
       message:
         pendingItems.length > 0
           ? `Supabase database connected. Still needed for full durable persistence: ${pendingItems.join('; ')}.`
-          : 'Supabase database, durable persistence tables (app_state_records, revoked_tokens), and all Storage buckets (property-images, property-videos, report-attachments) are connected and ready.',
+          : 'Supabase database, durable persistence tables, staff invitations, and all Storage buckets are connected and ready.',
     };
   } catch (err) {
     return {
       env,
       connected: false,
-      mode: 'local_json',
+      mode: requireSupabase ? 'supabase_unavailable' : 'local_json',
       schemaReady: false,
       appStateTableReady: false,
       revokedTokensTableReady: false,
+      staffInvitationsTableReady: false,
       buckets: { propertyImages: false, propertyVideos: false, reportAttachments: false },
       authHardening,
       message: err instanceof Error ? `Supabase connection check failed: ${err.message}` : 'Unable to reach Supabase right now.',
@@ -270,10 +309,30 @@ export async function uploadPropertyImageToSupabase(
   storedFilename: string,
   buffer: Buffer,
   mimeType: string
-): Promise<{ ok: true; publicUrl: string } | { ok: false; error: string }> {
+): Promise<
+  { ok: true; publicUrl: string; bucket: string; path: string } | { ok: false; error: string }
+> {
   const client = getSupabaseAdmin();
   if (!client) {
-    return { ok: false, error: 'Supabase is not configured.' };
+    return {
+      ok: false,
+      error:
+        'Supabase Storage is not configured. Set SUPABASE_URL (or VITE_SUPABASE_URL) and SUPABASE_SERVICE_ROLE_KEY on the server.',
+    };
+  }
+  const listRes = await client.storage.listBuckets();
+  if (listRes.error) {
+    return {
+      ok: false,
+      error: `Unable to check Supabase Storage buckets: ${listRes.error.message}`,
+    };
+  }
+  const hasBucket = (listRes.data || []).some((b) => b.name === SUPABASE_PROPERTY_BUCKET);
+  if (!hasBucket) {
+    return {
+      ok: false,
+      error: `Storage bucket "${SUPABASE_PROPERTY_BUCKET}" does not exist yet. Create a public bucket named "${SUPABASE_PROPERTY_BUCKET}" in Supabase Dashboard → Storage.`,
+    };
   }
   const { error } = await client.storage
     .from(SUPABASE_PROPERTY_BUCKET)
@@ -287,7 +346,290 @@ export async function uploadPropertyImageToSupabase(
   const { data } = client.storage
     .from(SUPABASE_PROPERTY_BUCKET)
     .getPublicUrl(storedFilename);
-  return { ok: true, publicUrl: data.publicUrl };
+  return {
+    ok: true,
+    publicUrl: data.publicUrl,
+    bucket: SUPABASE_PROPERTY_BUCKET,
+    path: storedFilename,
+  };
+}
+
+export async function findSupabasePropertyImageUrl(filename: string): Promise<string | null> {
+  const client = getSupabaseAdmin();
+  if (!client) return null;
+  try {
+    const { data, error } = await client.storage
+      .from(SUPABASE_PROPERTY_BUCKET)
+      .list('', { search: filename, limit: 10 });
+    if (error || !data) return null;
+    const exists = data.some((item) => item.name === filename);
+    if (!exists) return null;
+    return client.storage.from(SUPABASE_PROPERTY_BUCKET).getPublicUrl(filename).data.publicUrl;
+  } catch {
+    return null;
+  }
+}
+
+// ======================================================
+// Supabase Auth Helpers (Invite Links + Staff Accounts)
+// ======================================================
+
+function extractWaitSeconds(message: string): number | null {
+  const match = /after\s+(\d+)\s*second/i.exec(message);
+  if (!match) return null;
+  const n = Number(match[1]);
+  return Number.isFinite(n) && n > 0 ? Math.ceil(n) : null;
+}
+
+function isSupabaseRateLimitError(message: string, status?: number): boolean {
+  if (status === 429) return true;
+  return /rate limit|too many requests|over_email_send_rate_limit|only request this after/i.test(
+    message
+  );
+}
+
+function formatSupabaseInviteError(
+  rawMessage: string,
+  status?: number
+): { error: string; rateLimited: boolean; retryAfterSec?: number; alreadyRegistered?: boolean } {
+  if (isSupabaseRateLimitError(rawMessage, status)) {
+    const waitSec = extractWaitSeconds(rawMessage);
+    return {
+      error: waitSec
+        ? `Too many invitation requests. Please wait ${waitSec} seconds, then try again.`
+        : 'Too many invitation requests. Please wait about one minute, then try again.',
+      rateLimited: true,
+      retryAfterSec: waitSec ?? 60,
+    };
+  }
+  if (/already been registered|already registered|already exists/i.test(rawMessage)) {
+    return {
+      error: 'An account with this email already exists. Ask them to sign in on the Staff Login tab, or use another email.',
+      rateLimited: false,
+      alreadyRegistered: true,
+    };
+  }
+  if (/invalid email|unable to validate email/i.test(rawMessage)) {
+    return {
+      error: 'Please enter a valid email address and try again.',
+      rateLimited: false,
+    };
+  }
+  if (/redirect|url/i.test(rawMessage)) {
+    return {
+      error: 'The invitation link address is not allowed yet. Please check your Supabase Redirect URLs in Settings.',
+      rateLimited: false,
+    };
+  }
+  if (/error sending|smtp|mail/i.test(rawMessage)) {
+    return {
+      error: 'Could not send the invitation email right now. Please wait about one minute and try again.',
+      rateLimited: false,
+    };
+  }
+  return {
+    error: 'Could not send the invitation email right now. Please wait a moment and try again.',
+    rateLimited: false,
+  };
+}
+
+export async function sendSupabaseInviteLink(
+  email: string,
+  metadata: Record<string, unknown>,
+  redirectTo?: string
+): Promise<
+  | { ok: true; supabaseUserId: string }
+  | { ok: false; error: string; rateLimited?: boolean; retryAfterSec?: number; alreadyRegistered?: boolean }
+> {
+  const admin = getSupabaseAdmin();
+  if (!admin) {
+    return {
+      ok: false,
+      error: 'Email invitations are not set up yet. Open Settings & Storage to finish setup, then try again.',
+    };
+  }
+  const options: {
+    data: Record<string, unknown>;
+    redirectTo?: string;
+  } = {
+    data: metadata,
+  };
+  if (redirectTo) {
+    options.redirectTo = redirectTo;
+  }
+  const { data, error } = await admin.auth.admin.inviteUserByEmail(email.toLowerCase(), options);
+  if (error || !data?.user?.id) {
+    const formatted = formatSupabaseInviteError(
+      error?.message || '',
+      (error as { status?: number } | null)?.status
+    );
+    return { ok: false, ...formatted };
+  }
+  return { ok: true, supabaseUserId: data.user.id };
+}
+
+export async function getSupabaseUserByAccessToken(
+  accessToken: string
+): Promise<{ ok: true; user: { id: string; email: string } } | { ok: false; error: string }> {
+  const admin = getSupabaseAdmin();
+  if (!admin) {
+    return {
+      ok: false,
+      error: 'Email invitations are not set up yet. Please contact the CEO for help.',
+    };
+  }
+  const trimmed = accessToken.trim();
+  if (!trimmed || trimmed.length < 20) {
+    return {
+      ok: false,
+      error: 'This link has expired. Please ask the CEO to send a new invitation.',
+    };
+  }
+  const { data, error } = await admin.auth.getUser(trimmed);
+  if (error || !data?.user?.id || !data.user.email) {
+    return {
+      ok: false,
+      error: 'This link has expired. Please ask the CEO to send a new invitation.',
+    };
+  }
+  return {
+    ok: true,
+    user: {
+      id: data.user.id,
+      email: data.user.email.toLowerCase(),
+    },
+  };
+}
+
+export async function setSupabaseInvitedUserPassword(params: {
+  supabaseUserId: string;
+  password: string;
+  metadata: Record<string, unknown>;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  const admin = getSupabaseAdmin();
+  if (!admin) {
+    return {
+      ok: false,
+      error: 'Account setup is not available right now. Please contact the CEO for help.',
+    };
+  }
+  const { error } = await admin.auth.admin.updateUserById(params.supabaseUserId, {
+    password: params.password,
+    email_confirm: true,
+    user_metadata: params.metadata,
+  });
+  if (error) {
+    if (/password/i.test(error.message)) {
+      return {
+        ok: false,
+        error: 'Please choose a stronger password (at least 8 characters) and try again.',
+      };
+    }
+    return {
+      ok: false,
+      error: 'We could not save your new password right now. Please try again or ask the CEO for help.',
+    };
+  }
+  return { ok: true };
+}
+
+export async function deleteUnactivatedSupabaseUser(
+  supabaseUserId: string | null | undefined,
+  email: string
+): Promise<{ deleted: boolean }> {
+  const admin = getSupabaseAdmin();
+  if (!admin) return { deleted: false };
+  const targetEmail = email.toLowerCase();
+
+  try {
+    let targetId = supabaseUserId || null;
+    if (targetId) {
+      const { data, error } = await admin.auth.admin.getUserById(targetId);
+      if (error || !data?.user) {
+        targetId = null;
+      } else {
+        const meta = (data.user.user_metadata || {}) as Record<string, unknown>;
+        const matchesEmail = (data.user.email || '').toLowerCase() === targetEmail;
+        if (!matchesEmail || meta.invited_by_pinnacle !== true) {
+          return { deleted: false };
+        }
+      }
+    }
+
+    if (!targetId) {
+      const { data: listData } = await admin.auth.admin.listUsers({ perPage: 200 });
+      const found = listData?.users?.find((u) => {
+        const meta = (u.user_metadata || {}) as Record<string, unknown>;
+        return (u.email || '').toLowerCase() === targetEmail && meta.invited_by_pinnacle === true;
+      });
+      if (!found) return { deleted: false };
+      targetId = found.id;
+    }
+
+    const { error: delErr } = await admin.auth.admin.deleteUser(targetId);
+    if (delErr) return { deleted: false };
+    return { deleted: true };
+  } catch {
+    return { deleted: false };
+  }
+}
+
+export async function verifySupabasePassword(
+  email: string,
+  password: string
+): Promise<{ ok: true; supabaseUserId: string } | { ok: false; error: string }> {
+  const anon = createSupabaseAnonClient();
+  if (!anon) {
+    return { ok: false, error: 'Sign-in service is unavailable right now.' };
+  }
+  const { data, error } = await anon.auth.signInWithPassword({
+    email: email.toLowerCase(),
+    password,
+  });
+  if (error || !data.user) {
+    return { ok: false, error: 'Invalid email, Staff Code, or password.' };
+  }
+  return { ok: true, supabaseUserId: data.user.id };
+}
+
+export async function upsertSupabaseAuthUser(params: {
+  email: string;
+  password: string;
+  metadata: Record<string, unknown>;
+}): Promise<{ ok: true; supabaseUserId: string } | { ok: false; error: string }> {
+  const admin = getSupabaseAdmin();
+  if (!admin) {
+    return { ok: false, error: 'The database is not set up yet. Open Settings & Storage to finish setup.' };
+  }
+  const { data, error } = await admin.auth.admin.createUser({
+    email: params.email.toLowerCase(),
+    password: params.password,
+    email_confirm: true,
+    user_metadata: params.metadata,
+  });
+  if (error) {
+    if (/already registered|already exists/i.test(error.message)) {
+      return { ok: false, error: 'An account with this email already exists. Use another email or check the staff list.' };
+    }
+    if (/password/i.test(error.message)) {
+      return { ok: false, error: 'Please choose a stronger password (at least 8 characters) and try again.' };
+    }
+    return { ok: false, error: 'Could not create this staff account right now. Please check the details and try again.' };
+  }
+  return { ok: true, supabaseUserId: data.user.id };
+}
+
+export async function updateSupabaseAuthUserPassword(
+  supabaseUserId: string,
+  newPassword: string
+): Promise<{ ok: boolean; error?: string }> {
+  const admin = getSupabaseAdmin();
+  if (!admin) return { ok: false, error: 'Supabase Admin is not configured.' };
+  const { error } = await admin.auth.admin.updateUserById(supabaseUserId, {
+    password: newPassword,
+  });
+  if (error) return { ok: false, error: error.message };
+  return { ok: true };
 }
 
 export async function createPropertyVideoSignedUpload(
@@ -305,18 +647,20 @@ export async function createPropertyVideoSignedUpload(
     };
   }
 
-  // Ensure the property-videos bucket exists before issuing a signed upload URL
+  // Verify the property-videos bucket exists without auto-creating it
   const listRes = await client.storage.listBuckets();
+  if (listRes.error) {
+    return {
+      ok: false,
+      error: `Unable to check Supabase Storage buckets: ${listRes.error.message}`,
+    };
+  }
   const hasBucket = (listRes.data || []).some((b) => b.name === SUPABASE_PROPERTY_VIDEOS_BUCKET);
   if (!hasBucket) {
-    const createRes = await client.storage.createBucket(SUPABASE_PROPERTY_VIDEOS_BUCKET, {
-      public: true,
-      fileSizeLimit: 50 * 1024 * 1024,
-      allowedMimeTypes: ['video/mp4', 'video/webm', 'video/quicktime'],
-    });
-    if (createRes.error && !/already exists/i.test(createRes.error.message)) {
-      return { ok: false, error: `Could not prepare video storage bucket: ${createRes.error.message}` };
-    }
+    return {
+      ok: false,
+      error: `Storage bucket "${SUPABASE_PROPERTY_VIDEOS_BUCKET}" does not exist yet. Create a public bucket named "${SUPABASE_PROPERTY_VIDEOS_BUCKET}" in Supabase Dashboard → Storage.`,
+    };
   }
 
   const { data, error } = await client.storage
@@ -390,10 +734,28 @@ export async function uploadReportAttachmentToSupabase(
   storedFilename: string,
   buffer: Buffer,
   mimeType: string
-): Promise<{ ok: true; path: string } | { ok: false; error: string }> {
+): Promise<{ ok: true; bucket: string; path: string } | { ok: false; error: string }> {
   const client = getSupabaseAdmin();
   if (!client) {
-    return { ok: false, error: 'Supabase is not configured.' };
+    return {
+      ok: false,
+      error:
+        'Supabase Storage is not configured. Set SUPABASE_URL (or VITE_SUPABASE_URL) and SUPABASE_SERVICE_ROLE_KEY on the server.',
+    };
+  }
+  const listRes = await client.storage.listBuckets();
+  if (listRes.error) {
+    return {
+      ok: false,
+      error: `Unable to check Supabase Storage buckets: ${listRes.error.message}`,
+    };
+  }
+  const hasBucket = (listRes.data || []).some((b) => b.name === SUPABASE_REPORTS_BUCKET);
+  if (!hasBucket) {
+    return {
+      ok: false,
+      error: `Storage bucket "${SUPABASE_REPORTS_BUCKET}" does not exist yet. Create a private bucket named "${SUPABASE_REPORTS_BUCKET}" in Supabase Dashboard → Storage.`,
+    };
   }
   const { error } = await client.storage
     .from(SUPABASE_REPORTS_BUCKET)
@@ -404,7 +766,7 @@ export async function uploadReportAttachmentToSupabase(
   if (error) {
     return { ok: false, error: error.message };
   }
-  return { ok: true, path: storedFilename };
+  return { ok: true, bucket: SUPABASE_REPORTS_BUCKET, path: storedFilename };
 }
 
 export async function downloadReportAttachmentFromSupabase(

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Activity,
   AlertTriangle,
@@ -42,7 +43,7 @@ import {
 } from '../components/ui.tsx';
 import { useAuth } from '../context/AuthContext.tsx';
 import { useToast } from '../context/ToastContext.tsx';
-import { apiRequest } from '../lib/api.ts';
+import { ApiError, apiRequest } from '../lib/api.ts';
 import {
   ESTATE_PHASE_OPTIONS,
   getBudgetOptionsForCategory,
@@ -89,7 +90,8 @@ function getInitials(name?: string): string {
 }
 
 export function StaffPortal() {
-  const { user, changePassword } = useAuth();
+  const navigate = useNavigate();
+  const { user, changePassword, clearSession } = useAuth();
   const { notify } = useToast();
   const [section, setSection] = useState<StaffSection>('dashboard');
   const [data, setData] = useState<WorkspacePayload | null>(null);
@@ -164,16 +166,22 @@ export function StaffPortal() {
       const res = await apiRequest<WorkspacePayload>('/api/workspace/bootstrap');
       setData(res);
     } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        clearSession();
+        notify('Your session expired or could not be verified. Please sign in again.', 'error');
+        navigate('/staff/login', { replace: true });
+        return;
+      }
       const message = err instanceof Error ? err.message : 'Unable to load workspace.';
       setLoadError(message);
       notify(message, 'error');
     } finally {
       setLoading(false);
     }
-  }, [notify]);
+  }, [clearSession, navigate, notify]);
 
   useEffect(() => {
-    loadWorkspace();
+    void loadWorkspace();
   }, [loadWorkspace]);
 
   const today = new Date().toISOString().slice(0, 10);

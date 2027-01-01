@@ -186,9 +186,9 @@ export function DashboardShell({
   const navigate = useNavigate();
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
-  const handleLogout = () => {
-    logout();
-    navigate('/staff/login');
+  const handleLogout = async () => {
+    await logout();
+    navigate('/staff/login', { replace: true });
   };
 
   const SidebarContent = (
@@ -221,7 +221,11 @@ export function DashboardShell({
             <div className="min-w-0">
               <p className="text-sm font-semibold text-white truncate">{user.fullName}</p>
               <p className="text-xs text-[#93C5FD] truncate">
-                {user.role === 'ceo' ? 'CEO / Super Admin' : user.department}
+                {user.role === 'ceo'
+                  ? 'CEO / Super Admin'
+                  : user.role === 'manager'
+                    ? 'Manager'
+                    : user.department}
               </p>
             </div>
           </div>

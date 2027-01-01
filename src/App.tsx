@@ -32,6 +32,9 @@ const ContactPage = lazy(() =>
 const LoginPage = lazy(() =>
   import('./pages/LoginPage.tsx').then((m) => ({ default: m.LoginPage }))
 );
+const StaffActivatePage = lazy(() =>
+  import('./pages/StaffActivatePage.tsx').then((m) => ({ default: m.StaffActivatePage }))
+);
 const StaffPortal = lazy(() =>
   import('./pages/StaffPortal.tsx').then((m) => ({ default: m.StaffPortal }))
 );
@@ -52,7 +55,7 @@ function ProtectedRoute({
   allowedRoles,
   children,
 }: {
-  allowedRoles: Array<'staff' | 'ceo'>;
+  allowedRoles: Array<'staff' | 'manager' | 'ceo'>;
   children: React.ReactNode;
 }) {
   const { user, isCheckingAuth } = useAuth();
@@ -69,7 +72,12 @@ function ProtectedRoute({
   if (!user) return <Navigate to="/staff/login" replace />;
   if (user.mustChangePassword) return <Navigate to="/staff/login" replace />;
   if (!allowedRoles.includes(user.role)) {
-    return <Navigate to={user.role === 'ceo' ? '/admin/dashboard' : '/staff/dashboard'} replace />;
+    return (
+      <Navigate
+        to={user.role === 'ceo' || user.role === 'manager' ? '/admin/dashboard' : '/staff/dashboard'}
+        replace
+      />
+    );
   }
   return <>{children}</>;
 }
@@ -95,22 +103,23 @@ export default function App() {
 
                 {/* Shared Authentication Screen */}
                 <Route path="/staff/login" element={<LoginPage />} />
+                <Route path="/staff/activate" element={<StaffActivatePage />} />
 
                 {/* Portal 3a: Staff Workspace (Protected) */}
                 <Route
                   path="/staff/dashboard"
                   element={
-                    <ProtectedRoute allowedRoles={['staff', 'ceo']}>
+                    <ProtectedRoute allowedRoles={['staff', 'manager', 'ceo']}>
                       <StaffPortal />
                     </ProtectedRoute>
                   }
                 />
 
-                {/* Portal 3b: CEO / Administrator Portal (CEO Role Strictly Required) */}
+                {/* Portal 3b: CEO / Management Portal (CEO & Manager roles; CEO-only endpoints remain strictly gated server-side) */}
                 <Route
                   path="/admin/*"
                   element={
-                    <ProtectedRoute allowedRoles={['ceo']}>
+                    <ProtectedRoute allowedRoles={['ceo', 'manager']}>
                       <AdminPortal />
                     </ProtectedRoute>
                   }

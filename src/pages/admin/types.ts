@@ -19,6 +19,7 @@ import type {
   SaleRecord,
   SheetsConfig,
   SheetsSyncLogRecord,
+  StaffInvitationRecord,
   TaskRecord,
 } from '../../shared/types.ts';
 
@@ -41,6 +42,8 @@ export interface WorkspacePayload {
   consultations: ConsultationRecord[];
   notifications: NotificationRecord[];
   staff: SafeUser[];
+  staffInvitations?: StaffInvitationRecord[];
+  emailOtpReady?: boolean;
   auditEvents: AuditEventRecord[];
   settings: EstateSettings;
   sheetsConfig?: SheetsConfig;

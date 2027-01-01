@@ -14,6 +14,7 @@ const DB_PATH = path.join(DATA_DIR, 'db.json');
 
 const ARRAY_COLLECTIONS = [
   'profiles',
+  'staffInvitations',
   'properties',
   'customers',
   'leads',
@@ -41,12 +42,22 @@ type ArrayCollectionKey = (typeof ARRAY_COLLECTIONS)[number];
 type SingletonKey = (typeof SINGLETON_KEYS)[number];
 
 let memoryDb: AppDatabase | null = null;
-let persistenceMode: 'supabase' | 'local_json' = 'local_json';
+let persistenceMode: 'supabase' | 'local_json' | 'supabase_unavailable' = 'local_json';
 let supabaseTableReady = false;
 let lastSyncedAt: string | null = null;
+let lastDbError: string | null = null;
 let lastHydratedAtMs = 0;
 let dirtyPending = false;
 let hydratingPromise: Promise<void> | null = null;
+
+export function isSupabaseAuthoritative(): boolean {
+  if (IS_VERCEL) return true;
+  if (process.env.REQUIRE_SUPABASE === 'true') return true;
+  return Boolean(
+    (process.env.SUPABASE_URL?.trim() || process.env.VITE_SUPABASE_URL?.trim()) &&
+      process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()
+  );
+}
 
 // Tracks serialized JSON per "collection::record_id" so flushes only write/delete changed rows
 const syncedSnapshot = new Map<string, string>();
@@ -201,10 +212,20 @@ function recordSnapshot(db: AppDatabase) {
 
 export async function ensureDbReady(options: { forceRefresh?: boolean } = {}): Promise<void> {
   const client = getSupabaseAdmin();
+  const authoritative = isSupabaseAuthoritative();
+
   if (!client) {
+    if (authoritative) {
+      persistenceMode = 'supabase_unavailable';
+      supabaseTableReady = false;
+      lastDbError = 'The database is not set up yet. Please contact the administrator.';
+      if (!memoryDb) memoryDb = createInitialDatabase();
+      return;
+    }
     if (!memoryDb) memoryDb = loadFromLocalFile();
     persistenceMode = 'local_json';
     supabaseTableReady = false;
+    lastDbError = null;
     return;
   }
 
@@ -227,14 +248,23 @@ export async function ensureDbReady(options: { forceRefresh?: boolean } = {}): P
   hydratingPromise = (async () => {
     const res = await fetchAllSupabaseStateRows();
     if (!res.ok) {
-      if (!memoryDb) memoryDb = loadFromLocalFile();
-      persistenceMode = 'local_json';
+      lastDbError = res.missingTable
+        ? 'The database is not set up yet. Please contact the administrator.'
+        : 'Could not connect to the database right now. Please try again in a moment.';
       supabaseTableReady = false;
+      if (authoritative) {
+        persistenceMode = 'supabase_unavailable';
+        if (!memoryDb) memoryDb = createInitialDatabase();
+      } else {
+        persistenceMode = 'local_json';
+        if (!memoryDb) memoryDb = loadFromLocalFile();
+      }
       return;
     }
 
     supabaseTableReady = true;
     persistenceMode = 'supabase';
+    lastDbError = null;
     lastHydratedAtMs = Date.now();
 
     if (res.rows.length > 0) {
@@ -278,8 +308,8 @@ export function getDb(): AppDatabase {
 export function saveDb(): void {
   if (!memoryDb) return;
   dirtyPending = true;
-  // Outside Vercel, always maintain the local JSON file as a live safety backup.
-  if (!IS_VERCEL) {
+  // Never write runtime JSON to /tmp on Vercel or when Supabase is authoritative.
+  if (!isSupabaseAuthoritative()) {
     writeLocalBackupFile(memoryDb);
   }
 }
@@ -293,8 +323,12 @@ export async function flushPendingDbWrites(): Promise<{ ok: boolean; error?: str
 
   const client = getSupabaseAdmin();
   if (!client || !supabaseTableReady) {
-    if (IS_VERCEL) {
-      writeLocalBackupFile(memoryDb);
+    if (isSupabaseAuthoritative()) {
+      const reason =
+        lastDbError ||
+        'Could not save your changes right now because the database is not available. Please try again in a moment.';
+      console.error('Blocked non-durable write in authoritative mode:', reason);
+      return { ok: false, error: reason };
     }
     dirtyPending = false;
     return { ok: true };
@@ -342,7 +376,8 @@ export async function flushPendingDbWrites(): Promise<{ ok: boolean; error?: str
         .from(SUPABASE_STATE_TABLE)
         .upsert(chunk, { onConflict: 'collection,record_id' });
       if (error) {
-        return { ok: false, error: error.message };
+        console.error('Supabase state upsert failed:', error.message);
+        return { ok: false, error: 'Could not save your changes right now. Please try again in a moment.' };
       }
     }
 
@@ -353,7 +388,8 @@ export async function flushPendingDbWrites(): Promise<{ ok: boolean; error?: str
         .eq('collection', del.collection)
         .eq('record_id', del.record_id);
       if (error) {
-        return { ok: false, error: error.message };
+        console.error('Supabase state delete failed:', error.message);
+        return { ok: false, error: 'Could not save your changes right now. Please try again in a moment.' };
       }
     }
 
@@ -363,21 +399,25 @@ export async function flushPendingDbWrites(): Promise<{ ok: boolean; error?: str
     lastHydratedAtMs = Date.now();
     return { ok: true };
   } catch (err) {
-    const msg = err instanceof Error ? err.message : 'Supabase state sync failed.';
+    const msg = err instanceof Error ? err.message : 'Database sync failed.';
     console.error('Supabase write failed:', msg);
-    return { ok: false, error: msg };
+    return { ok: false, error: 'Could not save your changes right now. Please try again in a moment.' };
   }
 }
 
 export function getPersistenceStatus(): {
-  mode: 'supabase' | 'local_json';
+  mode: 'supabase' | 'local_json' | 'supabase_unavailable';
   tableReady: boolean;
   lastSyncedAt: string | null;
+  authoritative: boolean;
+  lastError: string | null;
 } {
   return {
     mode: persistenceMode,
     tableReady: supabaseTableReady,
     lastSyncedAt,
+    authoritative: isSupabaseAuthoritative(),
+    lastError: lastDbError,
   };
 }
 

@@ -1,4 +1,4 @@
-export type UserRole = 'ceo' | 'staff';
+export type UserRole = 'ceo' | 'manager' | 'staff';
 export type AccountStatus = 'active' | 'inactive' | 'suspended' | 'dismissed';
 
 export type EstatePhase = 'Phase 1' | 'Phase 2' | 'Phase 3' | 'Other' | 'Not Sure';
@@ -455,6 +455,7 @@ export interface ReportAttachmentMeta {
   sizeBytes: number;
   storedFilename: string;
   storage?: 'supabase' | 'local';
+  bucket?: string;
 }
 
 export interface FollowUpReportRecord {
@@ -536,8 +537,31 @@ export interface ReportReviewRecord {
   createdAt: string;
 }
 
+export interface StaffInvitationRecord {
+  id: string;
+  email: string;
+  fullName: string;
+  phone: string;
+  staffId: string;
+  department: string;
+  jobPosition: string;
+  role: UserRole;
+  status: 'pending' | 'accepted' | 'expired' | 'revoked';
+  expiresAt: string;
+  attempts: number;
+  maxAttempts: number;
+  usedAt?: string | null;
+  invitedById: string;
+  invitedByName: string;
+  supabaseUserId?: string | null;
+  lastSentAt: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface AppDatabase {
   profiles: ProfileRecord[];
+  staffInvitations?: StaffInvitationRecord[];
   properties: PropertyRecord[];
   customers: CustomerRecord[];
   leads: LeadRecord[];

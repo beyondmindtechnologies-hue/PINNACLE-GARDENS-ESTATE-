@@ -56,7 +56,7 @@ export function toSafeUser(profile: ProfileRecord): SafeUser {
 export interface TokenPayload {
   jti: string;
   sub: string;
-  role: 'ceo' | 'staff';
+  role: 'ceo' | 'manager' | 'staff';
   email: string;
   ver: number;
   iat: number;
@@ -86,9 +86,36 @@ export function isSecureCookieRequest(req: Request): boolean {
   return false;
 }
 
+function isCrossSiteRequest(req: Request): boolean {
+  const secFetchSite = String(req.headers['sec-fetch-site'] || '').trim().toLowerCase();
+  if (secFetchSite === 'cross-site') return true;
+  const origin = req.headers.origin;
+  if (typeof origin === 'string' && origin.trim()) {
+    try {
+      const originHost = new URL(origin).host.toLowerCase();
+      const forwardedHost = req.headers['x-forwarded-host'];
+      const hostHeader =
+        typeof forwardedHost === 'string' && forwardedHost.trim()
+          ? forwardedHost.split(',')[0].trim().toLowerCase()
+          : String(req.headers.host || '').trim().toLowerCase();
+      if (originHost && hostHeader && originHost !== hostHeader) {
+        return true;
+      }
+    } catch {
+      // Ignore malformed origin header
+    }
+  }
+  return false;
+}
+
 function buildCookieAttributes(req: Request, maxAgeSec: number): string {
   if (isSecureCookieRequest(req)) {
-    return `Path=/; HttpOnly; Secure; SameSite=None; Partitioned; Max-Age=${maxAgeSec}`;
+    // Use SameSite=None; Partitioned only for cross-site iframe previews (e.g. AI Studio).
+    // On first-party HTTPS deployments (e.g. Vercel), SameSite=Lax; Secure is accepted by all browsers.
+    if (isCrossSiteRequest(req)) {
+      return `Path=/; HttpOnly; Secure; SameSite=None; Partitioned; Max-Age=${maxAgeSec}`;
+    }
+    return `Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAgeSec}`;
   }
   return `Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSec}`;
 }
@@ -123,20 +150,27 @@ export function parseCookieHeader(cookieHeader: string | undefined): Record<stri
   return out;
 }
 
-export function extractTokenFromRequest(
+export function extractTokenCandidates(
   req: Request
-): { token: string; source: 'bearer' | 'cookie' } | null {
+): Array<{ token: string; source: 'bearer' | 'cookie' }> {
+  const out: Array<{ token: string; source: 'bearer' | 'cookie' }> = [];
   const header = req.headers.authorization;
   if (header && header.startsWith('Bearer ')) {
     const token = header.slice(7).trim();
-    if (token) return { token, source: 'bearer' };
+    if (token) out.push({ token, source: 'bearer' });
   }
   const cookies = parseCookieHeader(req.headers.cookie);
   const cookieToken = cookies[SESSION_COOKIE_NAME]?.trim();
-  if (cookieToken) {
-    return { token: cookieToken, source: 'cookie' };
+  if (cookieToken && !out.some((c) => c.token === cookieToken)) {
+    out.push({ token: cookieToken, source: 'cookie' });
   }
-  return null;
+  return out;
+}
+
+export function extractTokenFromRequest(
+  req: Request
+): { token: string; source: 'bearer' | 'cookie' } | null {
+  return extractTokenCandidates(req)[0] || null;
 }
 
 export function verifyCookieCsrf(req: Request): boolean {

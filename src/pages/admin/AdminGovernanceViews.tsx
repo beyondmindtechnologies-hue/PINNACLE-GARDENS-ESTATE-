@@ -6,8 +6,10 @@ import {
   Download,
   FileSpreadsheet,
   HardDrive,
+  MailPlus,
   Plus,
   RefreshCw,
+  Send,
   ShieldAlert,
   XCircle,
 } from 'lucide-react';
@@ -21,8 +23,9 @@ import {
   TextInput,
 } from '../../components/ui.tsx';
 import { apiRequest, downloadAuthenticatedCsv } from '../../lib/api.ts';
+import { useAuth } from '../../context/AuthContext.tsx';
 import { useToast } from '../../context/ToastContext.tsx';
-import type { SafeUser } from '../../shared/types.ts';
+import type { SafeUser, StaffInvitationRecord, UserRole } from '../../shared/types.ts';
 import type { WorkspacePayload } from './types.ts';
 
 const JOB_POSITIONS = [
@@ -39,6 +42,8 @@ const EMPLOYMENT_STATUSES = ['Active', 'On Leave', 'Suspended', 'Dismissed', 'In
 
 export function AdminStaffView({ data, onRefresh }: { data: WorkspacePayload; onRefresh: () => Promise<void> }) {
   const { notify, confirm } = useToast();
+  const { persistence } = useAuth();
+  const dbUnavailable = persistence?.mode === 'supabase_unavailable';
 
   // Create Staff Modal
   const [open, setOpen] = useState(false);
@@ -51,8 +56,21 @@ export function AdminStaffView({ data, onRefresh }: { data: WorkspacePayload; on
   const [customPosition, setCustomPosition] = useState('');
   const [employmentStatus, setEmploymentStatus] = useState<(typeof EMPLOYMENT_STATUSES)[number]>('Active');
   const [dateJoined, setDateJoined] = useState(new Date().toISOString().slice(0, 10));
-  const [role, setRole] = useState<'staff' | 'ceo'>('staff');
+  const [role, setRole] = useState<UserRole>('staff');
   const [tempPassword, setTempPassword] = useState('');
+
+  // Invite Staff (Email Link) Modal
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [inviteBusy, setInviteBusy] = useState(false);
+  const [inviteActionId, setInviteActionId] = useState<string | null>(null);
+  const [inviteForm, setInviteForm] = useState({
+    fullName: '',
+    email: '',
+    phone: '',
+    department: 'Sales & Advisory',
+    jobPosition: 'Sales Officer',
+    role: 'staff' as UserRole,
+  });
 
   // View / Edit / Reset Password Modals
   const [viewingStaff, setViewingStaff] = useState<SafeUser | null>(null);
@@ -64,7 +82,7 @@ export function AdminStaffView({ data, onRefresh }: { data: WorkspacePayload; on
     department: '',
     jobPosition: 'Sales Officer',
     dateJoined: '',
-    role: 'staff' as 'staff' | 'ceo',
+    role: 'staff' as UserRole,
     employmentStatus: 'Active' as (typeof EMPLOYMENT_STATUSES)[number],
   });
   const [resetTarget, setResetTarget] = useState<SafeUser | null>(null);
@@ -77,6 +95,7 @@ export function AdminStaffView({ data, onRefresh }: { data: WorkspacePayload; on
   const [perfReportStatusFilter, setPerfReportStatusFilter] = useState('All');
 
   const [loadingNextCode, setLoadingNextCode] = useState(false);
+  const invitations: StaffInvitationRecord[] = data.staffInvitations || [];
 
   const reports = data.followUpReports || [];
   const departments = Array.from(new Set(data.staff.map((s) => s.department))).filter(Boolean);
@@ -109,7 +128,7 @@ export function AdminStaffView({ data, onRefresh }: { data: WorkspacePayload; on
     try {
       const res = await apiRequest<{
         staff: SafeUser;
-        persistence?: { mode: 'supabase' | 'local_json'; tableReady: boolean; lastSyncedAt: string | null };
+        persistence?: { mode: 'supabase' | 'local_json' | 'supabase_unavailable'; tableReady: boolean; lastSyncedAt: string | null };
         warning?: string;
       }>('/api/admin/staff', {
         method: 'POST',
@@ -144,7 +163,92 @@ export function AdminStaffView({ data, onRefresh }: { data: WorkspacePayload; on
       setTempPassword('');
       await onRefresh();
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Unable to create staff account.', 'error');
+      notify(
+        err instanceof Error
+          ? err.message
+          : 'Could not create the staff account. Check the details and try again.',
+        'error'
+      );
+    }
+  };
+
+  const handleSendInvite = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setInviteBusy(true);
+    try {
+      const res = await apiRequest<{ ok: boolean; invitation: StaffInvitationRecord }>(
+        '/api/admin/staff/invite',
+        {
+          method: 'POST',
+          body: JSON.stringify(inviteForm),
+        }
+      );
+      notify(
+        `Invitation link sent to ${res.invitation.email}. Staff Code ${res.invitation.staffId} will activate once they set a password.`,
+        'success'
+      );
+      setInviteOpen(false);
+      setInviteForm({
+        fullName: '',
+        email: '',
+        phone: '',
+        department: 'Sales & Advisory',
+        jobPosition: 'Sales Officer',
+        role: 'staff',
+      });
+      await onRefresh();
+    } catch (err) {
+      notify(
+        err instanceof Error
+          ? err.message
+          : 'Could not send the invitation right now. Wait a moment and try again.',
+        'error'
+      );
+    } finally {
+      setInviteBusy(false);
+    }
+  };
+
+  const handleResendInvite = async (inv: StaffInvitationRecord) => {
+    setInviteActionId(inv.id);
+    try {
+      await apiRequest(`/api/admin/staff/invitations/${inv.id}/resend`, { method: 'POST' });
+      notify(`New invitation link sent to ${inv.email}.`, 'success');
+      await onRefresh();
+    } catch (err) {
+      notify(
+        err instanceof Error
+          ? err.message
+          : 'Could not resend the invitation link right now. Wait a moment and try again.',
+        'error'
+      );
+    } finally {
+      setInviteActionId(null);
+    }
+  };
+
+  const handleRevokeInvite = async (inv: StaffInvitationRecord) => {
+    const ok = await confirm({
+      title: `Revoke invitation for ${inv.fullName}?`,
+      message: `${inv.email} will no longer be able to activate an account using this invitation.`,
+      confirmLabel: 'Revoke Invite',
+      destructive: true,
+    });
+    if (!ok) return;
+    setInviteActionId(inv.id);
+    try {
+      await apiRequest(`/api/admin/staff/invitations/${inv.id}/revoke`, { method: 'POST' });
+      notify(`Invitation revoked for ${inv.email}.`, 'success');
+      await onRefresh();
+    } catch (err) {
+      notify(
+        err instanceof Error
+          ? err.message
+          : 'Could not cancel this invitation. Refresh the page and try again.',
+        'error'
+      );
+    } finally {
+      setInviteActionId(null);
     }
   };
 
@@ -168,7 +272,7 @@ export function AdminStaffView({ data, onRefresh }: { data: WorkspacePayload; on
     try {
       const res = await apiRequest<{
         staff: SafeUser;
-        persistence?: { mode: 'supabase' | 'local_json'; tableReady: boolean; lastSyncedAt: string | null };
+        persistence?: { mode: 'supabase' | 'local_json' | 'supabase_unavailable'; tableReady: boolean; lastSyncedAt: string | null };
         warning?: string;
       }>(`/api/admin/staff/${editingStaff.id}`, {
         method: 'PATCH',
@@ -186,7 +290,12 @@ export function AdminStaffView({ data, onRefresh }: { data: WorkspacePayload; on
       setEditingStaff(null);
       await onRefresh();
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Unable to update staff profile.', 'error');
+      notify(
+        err instanceof Error
+          ? err.message
+          : 'Could not save the staff changes. Please try again.',
+        'error'
+      );
     }
   };
 
@@ -208,7 +317,12 @@ export function AdminStaffView({ data, onRefresh }: { data: WorkspacePayload; on
       notify(`${s.fullName} marked ${status}.`, 'success');
       await onRefresh();
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Status update failed.', 'error');
+      notify(
+        err instanceof Error
+          ? err.message
+          : 'Could not update the staff status. Refresh the page and try again.',
+        'error'
+      );
     }
   };
 
@@ -226,7 +340,12 @@ export function AdminStaffView({ data, onRefresh }: { data: WorkspacePayload; on
       setResetPassword('');
       await onRefresh();
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Credential reset failed.', 'error');
+      notify(
+        err instanceof Error
+          ? err.message
+          : 'Could not reset this password right now. Please try again.',
+        'error'
+      );
     } finally {
       setResetBusy(false);
     }
@@ -242,12 +361,26 @@ export function AdminStaffView({ data, onRefresh }: { data: WorkspacePayload; on
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-xs text-[#64748B]">
-          Passwords are salted and hashed with scrypt on the server. Existing passwords are never stored in plaintext or viewable.
+          Public registration is disabled. Invite staff via a single-use email link, or issue temporary credentials directly.
         </p>
-        <Button size="sm" onClick={openAddStaffModal}>
-          <Plus className="w-4 h-4" /> Add New Staff
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" variant="outline" onClick={openAddStaffModal}>
+            <Plus className="w-4 h-4" /> Direct Provisioning
+          </Button>
+          <Button size="sm" onClick={() => setInviteOpen(true)}>
+            <MailPlus className="w-4 h-4" /> Invite Staff
+          </Button>
+        </div>
       </div>
+
+      {!data.emailOtpReady && (
+        <div className="rounded-xl bg-amber-50 border border-amber-200 px-4 py-3 text-xs text-amber-950 flex items-start gap-2.5">
+          <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
+          <span>
+            <strong>Invitation setup required:</strong> Configure your Supabase environment keys and database setup so invitation links can be sent by email. Open <strong>Settings &amp; Storage</strong> for details.
+          </span>
+        </div>
+      )}
 
       <div className="rounded-2xl bg-white border border-[#E2E8F0] overflow-x-auto">
         <table className="w-full text-sm text-left">
@@ -345,6 +478,96 @@ export function AdminStaffView({ data, onRefresh }: { data: WorkspacePayload; on
           </tbody>
         </table>
       </div>
+
+      {/* Staff Email Link Invitations */}
+      <section className="rounded-2xl bg-white border border-[#E2E8F0] overflow-hidden">
+        <div className="px-5 py-4 border-b border-[#E2E8F0] flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-[16px] font-semibold text-[#0F172A]">Staff Invitations</h2>
+            <p className="text-xs text-[#64748B]">
+              Single-use expiring invitation links sent by email. Roles are assigned strictly by the CEO.
+            </p>
+          </div>
+          <span className="text-xs font-medium text-[#64748B] tabular-nums">
+            {invitations.filter((i) => i.status === 'pending').length} pending
+          </span>
+        </div>
+        {invitations.length === 0 ? (
+          <div className="px-5 py-6 text-xs text-[#64748B]">
+            No email invitations sent yet. Click <strong>Invite Staff</strong> to onboard a new team member.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm text-left">
+              <thead className="bg-[#F3F6FC] text-xs text-[#64748B] border-b border-[#E2E8F0]">
+                <tr>
+                  <th className="px-4 py-3">Invitee</th>
+                  <th className="px-4 py-3">Staff Code</th>
+                  <th className="px-4 py-3">Role / Dept</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3">Expires</th>
+                  <th className="px-4 py-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#F1F5F9]">
+                {invitations.map((inv) => {
+                  const busyRow = inviteActionId === inv.id;
+                  const canResend = inv.status === 'pending' || inv.status === 'expired';
+                  const canRevoke = inv.status === 'pending';
+                  return (
+                    <tr key={inv.id} className="hover:bg-[#F3F6FC]">
+                      <td className="px-4 py-3">
+                        <div className="font-semibold text-[#0F172A]">{inv.fullName}</div>
+                        <div className="text-xs text-[#64748B]">{inv.email} · {inv.phone}</div>
+                      </td>
+                      <td className="px-4 py-3 font-mono text-xs text-[#0B1530] whitespace-nowrap">
+                        {inv.staffId}
+                      </td>
+                      <td className="px-4 py-3 text-xs">
+                        <div className="font-medium text-[#0F172A]">{inv.role.toUpperCase()}</div>
+                        <div className="text-[#64748B]">{inv.department}</div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <StatusText status={inv.status} />
+                      </td>
+                      <td className="px-4 py-3 text-xs text-[#64748B] tabular-nums whitespace-nowrap">
+                        {inv.usedAt
+                          ? `Activated ${inv.usedAt.slice(0, 10)}`
+                          : inv.expiresAt.slice(0, 16).replace('T', ' ')}
+                      </td>
+                      <td className="px-4 py-3 text-right whitespace-nowrap space-x-2">
+                        {canResend && (
+                          <button
+                            type="button"
+                            disabled={busyRow}
+                            onClick={() => void handleResendInvite(inv)}
+                            className="text-xs font-semibold text-[#2F6BFF] hover:underline disabled:opacity-50 cursor-pointer"
+                          >
+                            Resend Link
+                          </button>
+                        )}
+                        {canRevoke && (
+                          <button
+                            type="button"
+                            disabled={busyRow}
+                            onClick={() => void handleRevokeInvite(inv)}
+                            className="text-xs font-semibold text-red-600 hover:underline disabled:opacity-50 cursor-pointer"
+                          >
+                            Revoke
+                          </button>
+                        )}
+                        {!canResend && !canRevoke && (
+                          <span className="text-xs text-[#94A3B8]">—</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
 
       {/* Staff Spotter — Performance & Report Accountability */}
       <section className="rounded-2xl bg-white border border-[#E2E8F0] p-5 space-y-4">
@@ -506,8 +729,9 @@ export function AdminStaffView({ data, onRefresh }: { data: WorkspacePayload; on
           <div className="grid sm:grid-cols-2 gap-4">
             <div>
               <FieldLabel>Assigned Role</FieldLabel>
-              <SelectInput value={role} onChange={(e) => setRole(e.target.value as 'staff' | 'ceo')}>
+              <SelectInput value={role} onChange={(e) => setRole(e.target.value as UserRole)}>
                 <option value="staff">Staff</option>
+                <option value="manager">Manager</option>
                 <option value="ceo">CEO / Admin</option>
               </SelectInput>
             </div>
@@ -583,8 +807,9 @@ export function AdminStaffView({ data, onRefresh }: { data: WorkspacePayload; on
           <div className="grid sm:grid-cols-2 gap-4">
             <div>
               <FieldLabel>Assigned Role</FieldLabel>
-              <SelectInput value={editForm.role} onChange={(e) => setEditForm({ ...editForm, role: e.target.value as 'staff' | 'ceo' })}>
+              <SelectInput value={editForm.role} onChange={(e) => setEditForm({ ...editForm, role: e.target.value as UserRole })}>
                 <option value="staff">Staff</option>
+                <option value="manager">Manager</option>
                 <option value="ceo">CEO / Admin</option>
               </SelectInput>
             </div>
@@ -636,6 +861,96 @@ export function AdminStaffView({ data, onRefresh }: { data: WorkspacePayload; on
             <Button type="button" variant="outline" onClick={() => setResetTarget(null)}>Cancel</Button>
             <Button type="submit" disabled={resetBusy}>
               {resetBusy ? 'Resetting...' : 'Reset Temporary Password'}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Invite Staff via Email Link Modal */}
+      <Modal
+        open={inviteOpen}
+        onClose={() => setInviteOpen(false)}
+        title="Invite Staff Member"
+        subtitle="Supabase emails a single-use link to this staff member so they can set their own password. No link or password is shown here."
+        maxWidth="max-w-lg"
+      >
+        <form onSubmit={handleSendInvite} className="space-y-4">
+          {dbUnavailable && (
+            <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-950">
+              <strong>Database setup needed:</strong> Sending invitations is paused until the Supabase database setup is complete. Check <strong>Settings &amp; Storage</strong> first so no email is sent before it can be saved.
+            </div>
+          )}
+          {!data.emailOtpReady && (
+            <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-950">
+              Email delivery is not configured on this server yet. Submitting will return a setup error until Supabase Auth environment keys are configured.
+            </div>
+          )}
+          <div>
+            <FieldLabel required>Full Name</FieldLabel>
+            <TextInput
+              required
+              value={inviteForm.fullName}
+              onChange={(e) => setInviteForm({ ...inviteForm, fullName: e.target.value })}
+            />
+          </div>
+          <div className="grid sm:grid-cols-2 gap-4">
+            <div>
+              <FieldLabel required>Work Email</FieldLabel>
+              <TextInput
+                type="email"
+                required
+                placeholder="name@pinnaclegardenestate.ng"
+                value={inviteForm.email}
+                onChange={(e) => setInviteForm({ ...inviteForm, email: e.target.value })}
+              />
+            </div>
+            <div>
+              <FieldLabel required>Phone</FieldLabel>
+              <TextInput
+                required
+                placeholder="+234 800 000 0000"
+                value={inviteForm.phone}
+                onChange={(e) => setInviteForm({ ...inviteForm, phone: e.target.value })}
+              />
+            </div>
+          </div>
+          <div className="grid sm:grid-cols-2 gap-4">
+            <div>
+              <FieldLabel>Department</FieldLabel>
+              <TextInput
+                required
+                value={inviteForm.department}
+                onChange={(e) => setInviteForm({ ...inviteForm, department: e.target.value })}
+              />
+            </div>
+            <div>
+              <FieldLabel>Job Position</FieldLabel>
+              <SelectInput
+                value={inviteForm.jobPosition}
+                onChange={(e) => setInviteForm({ ...inviteForm, jobPosition: e.target.value })}
+              >
+                {JOB_POSITIONS.filter((p) => p !== 'Other').map((pos) => (
+                  <option key={pos} value={pos}>{pos}</option>
+                ))}
+              </SelectInput>
+            </div>
+          </div>
+          <div>
+            <FieldLabel>Authorised Role (server-enforced)</FieldLabel>
+            <SelectInput
+              value={inviteForm.role}
+              onChange={(e) => setInviteForm({ ...inviteForm, role: e.target.value as UserRole })}
+            >
+              <option value="staff">Staff</option>
+              <option value="manager">Manager</option>
+              <option value="ceo">CEO / Admin</option>
+            </SelectInput>
+          </div>
+          <div className="flex justify-end gap-2 pt-1">
+            <Button type="button" variant="outline" onClick={() => setInviteOpen(false)}>Cancel</Button>
+            <Button type="submit" disabled={inviteBusy}>
+              <Send className="w-4 h-4" />
+              {inviteBusy ? 'Sending Link...' : 'Send Invitation Link'}
             </Button>
           </div>
         </form>
@@ -1054,10 +1369,12 @@ interface SupabaseStatusResponse {
     missingVars: string[];
   };
   connected: boolean;
-  mode: 'supabase' | 'local_json';
+  mode: 'supabase' | 'local_json' | 'supabase_unavailable';
   schemaReady: boolean;
   appStateTableReady?: boolean;
   revokedTokensTableReady?: boolean;
+  staffInvitationsTableReady?: boolean;
+  emailOtpReady?: boolean;
   buckets: {
     propertyImages: boolean;
     propertyVideos?: boolean;
@@ -1070,9 +1387,11 @@ interface SupabaseStatusResponse {
     tokenRevocationEnabled: boolean;
   };
   persistence?: {
-    mode: 'supabase' | 'local_json';
+    mode: 'supabase' | 'local_json' | 'supabase_unavailable';
+    authoritative?: boolean;
     tableReady: boolean;
     lastSyncedAt: string | null;
+    lastError?: string | null;
   };
   message: string;
 }
@@ -1096,12 +1415,14 @@ function SupabaseStatusCard() {
           res.schemaReady &&
           Boolean(res.appStateTableReady) &&
           Boolean(res.revokedTokensTableReady) &&
+          Boolean(res.staffInvitationsTableReady) &&
+          Boolean(res.emailOtpReady) &&
           res.buckets.propertyImages &&
           Boolean(res.buckets.propertyVideos) &&
           res.buckets.reportAttachments;
         notify(
           allReady
-            ? 'Supabase database, durable persistence, and all Storage buckets are ready.'
+            ? 'Supabase database, Email OTP, durable persistence, and all Storage buckets are ready.'
             : 'Supabase check completed — see status details below.',
           allReady ? 'success' : 'info'
         );
@@ -1153,8 +1474,8 @@ function SupabaseStatusCard() {
   }, [checkStatus]);
 
   const envRows = [
-    { name: 'VITE_SUPABASE_URL', ok: status?.env.hasUrl ?? false, note: 'Project URL' },
-    { name: 'VITE_SUPABASE_ANON_KEY', ok: status?.env.hasAnonKey ?? false, note: 'Public anon key' },
+    { name: 'SUPABASE_URL / VITE_SUPABASE_URL', ok: status?.env.hasUrl ?? false, note: 'Project URL' },
+    { name: 'SUPABASE_ANON_KEY / VITE_SUPABASE_ANON_KEY', ok: status?.env.hasAnonKey ?? false, note: 'Public anon key (required for Email OTP)' },
     { name: 'SUPABASE_SERVICE_ROLE_KEY', ok: status?.env.hasServiceRoleKey ?? false, note: 'Server-only key' },
     {
       name: 'SESSION_SECRET',
@@ -1178,6 +1499,8 @@ function SupabaseStatusCard() {
       status.schemaReady &&
       status.appStateTableReady &&
       status.revokedTokensTableReady &&
+      status.staffInvitationsTableReady &&
+      status.emailOtpReady &&
       status.buckets.propertyImages &&
       status.buckets.propertyVideos &&
       status.buckets.reportAttachments
@@ -1185,15 +1508,17 @@ function SupabaseStatusCard() {
 
   const badgeLabel = loading && !status
     ? 'Checking...'
-    : fullyReady
-      ? 'Supabase Connected'
-      : status?.connected && !status.schemaReady
-        ? 'Schema Needed'
-        : missingBuckets
-          ? 'Buckets Needed'
-          : status?.connected && (!status.appStateTableReady || !status.revokedTokensTableReady)
-            ? 'Migration Needed'
-            : 'Built-in Express Store';
+    : status?.mode === 'supabase_unavailable'
+      ? 'Supabase Unavailable'
+      : fullyReady
+        ? 'Supabase Connected'
+        : status?.connected && !status.schemaReady
+          ? 'Schema Needed'
+          : missingBuckets
+            ? 'Buckets Needed'
+            : status?.connected && (!status.appStateTableReady || !status.revokedTokensTableReady || !status.staffInvitationsTableReady)
+              ? 'Migration Needed'
+              : 'Local Dev Store';
 
   return (
     <section className="rounded-2xl bg-white border border-[#E2E8F0] p-6 space-y-5">
@@ -1246,9 +1571,16 @@ function SupabaseStatusCard() {
             <div className="space-y-1">
               <p className="font-semibold">
                 Active storage mode:{' '}
-                {status.mode === 'supabase' ? 'Supabase Postgres (Durable)' : 'Built-in Express Store (data/db.json)'}
+                {status.mode === 'supabase'
+                  ? 'Supabase Postgres (Durable)'
+                  : status.mode === 'supabase_unavailable'
+                    ? 'Supabase Unavailable (Writes Paused)'
+                    : 'Local Development Store (data/db.json)'}
               </p>
               <p>{status.message}</p>
+              {status.persistence?.lastError && (
+                <p className="font-mono text-[11px] opacity-90">{status.persistence.lastError}</p>
+              )}
             </div>
           </div>
           {missingBuckets && (
@@ -1336,6 +1668,34 @@ function SupabaseStatusCard() {
               >
                 {status?.revokedTokensTableReady ? <CheckCircle2 className="w-3.5 h-3.5" /> : <XCircle className="w-3.5 h-3.5" />}
                 {status?.revokedTokensTableReady ? 'Ready' : status?.connected ? 'Pending SQL' : 'Not checked'}
+              </span>
+            </div>
+            <div className="py-2 flex items-center justify-between gap-3 text-xs">
+              <div>
+                <p className="font-mono text-[11px] font-semibold text-[#0F172A]">staff_invitations</p>
+                <p className="text-[11px] text-[#64748B]">Email OTP staff invitations &amp; RLS (migration 003)</p>
+              </div>
+              <span
+                className={`inline-flex items-center gap-1 font-semibold shrink-0 ${
+                  status?.staffInvitationsTableReady ? 'text-emerald-700' : 'text-amber-700'
+                }`}
+              >
+                {status?.staffInvitationsTableReady ? <CheckCircle2 className="w-3.5 h-3.5" /> : <XCircle className="w-3.5 h-3.5" />}
+                {status?.staffInvitationsTableReady ? 'Ready' : status?.connected ? 'Pending SQL' : 'Not checked'}
+              </span>
+            </div>
+            <div className="py-2 flex items-center justify-between gap-3 text-xs">
+              <div>
+                <p className="font-semibold text-[#0F172A]">Supabase Auth Email OTP</p>
+                <p className="text-[11px] text-[#64748B]">Required to email real verification codes</p>
+              </div>
+              <span
+                className={`inline-flex items-center gap-1 font-semibold shrink-0 ${
+                  status?.emailOtpReady ? 'text-emerald-700' : 'text-amber-700'
+                }`}
+              >
+                {status?.emailOtpReady ? <CheckCircle2 className="w-3.5 h-3.5" /> : <XCircle className="w-3.5 h-3.5" />}
+                {status?.emailOtpReady ? 'Configured' : 'Setup Needed'}
               </span>
             </div>
             {bucketRows.map((bucket) => (

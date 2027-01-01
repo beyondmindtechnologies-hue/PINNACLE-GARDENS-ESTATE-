@@ -12,7 +12,7 @@ import {
   clearRateLimit,
   clearSessionCookie,
   computeEnvPasscodeFingerprint,
-  extractTokenFromRequest,
+  extractTokenCandidates,
   getClientIp,
   getEnvCeoCredentials,
   getRateLimitStatus,
@@ -37,6 +37,7 @@ import {
   getDb,
   getPersistenceStatus,
   hasPendingDbWrites,
+  isSupabaseAuthoritative,
   logAudit,
   pushNotification,
   saveDb,
@@ -47,14 +48,24 @@ import {
   deletePropertyImageFromSupabase,
   deletePropertyVideoFromSupabase,
   deleteReportAttachmentFromSupabase,
+  deleteUnactivatedSupabaseUser,
   downloadReportAttachmentFromSupabase,
   ensureSupabaseBuckets,
+  findSupabasePropertyImageUrl,
   getSupabaseAdmin,
+  getSupabaseUserByAccessToken,
+  isSupabaseEmailOtpConfigured,
   listSupabaseBucketFiles,
+  sendSupabaseInviteLink,
+  setSupabaseInvitedUserPassword,
   SUPABASE_PROPERTY_BUCKET,
   SUPABASE_PROPERTY_VIDEOS_BUCKET,
+  SUPABASE_REPORTS_BUCKET,
+  updateSupabaseAuthUserPassword,
   uploadPropertyImageToSupabase,
   uploadReportAttachmentToSupabase,
+  upsertSupabaseAuthUser,
+  verifySupabasePassword,
 } from './server/supabase.ts';
 import {
   ALLOWED_VIDEO_MIME_BY_EXT,
@@ -73,6 +84,7 @@ import type {
   ReportAttachmentMeta,
   ReportReviewStatus,
   SafeUser,
+  StaffInvitationRecord,
   UserRole,
 } from './src/shared/types.ts';
 
@@ -142,10 +154,28 @@ app.use(async (req, res, next) => {
         }
         return origJson(body);
       }
+      const isAuthSessionRoute =
+        req.path === '/api/auth/login' ||
+        req.path === '/api/auth/staff-login' ||
+        req.path === '/api/auth/logout';
       void flushPendingDbWrites().then((flushed) => {
         if (!flushed.ok) {
+          if (isAuthSessionRoute) {
+            // Do not lock the CEO out of Settings / Supabase diagnostics when only the login audit log failed to flush.
+            origJson(body);
+            return;
+          }
           res.status(503);
-          origJson({ error: 'Unable to persist changes to database. Please retry.' });
+          const baseErr =
+            flushed.error || 'Could not save your changes right now. Please try again in a moment.';
+          const isCeo = req.authUser?.role === 'ceo';
+          const needsSetup = /not set up yet/i.test(baseErr);
+          origJson({
+            error:
+              isCeo && needsSetup
+                ? `${baseErr} Setup steps are in Settings & Storage.`
+                : baseErr,
+          });
           return;
         }
         origJson(body);
@@ -176,16 +206,30 @@ const ALLOWED_PROPERTY_IMAGE_TYPES: Record<string, string> = {
   '.webp': 'image/webp',
 };
 
-function ensureUploadsDir() {
-  if (!fs.existsSync(UPLOADS_DIR)) {
-    fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+function getAppOrigin(req: Request): string | undefined {
+  const configured = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
+  if (configured) {
+    try {
+      const parsed = new URL(configured);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        return parsed.origin;
+      }
+    } catch {
+      // Ignore malformed APP_URL and fall back to request headers
+    }
   }
+  const forwardedProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
+  const proto = forwardedProto === 'https' || forwardedProto === 'http' ? forwardedProto : req.protocol || 'https';
+  const rawHost = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+  if (!rawHost || !/^[a-zA-Z0-9.-]+(:\d{1,5})?$/.test(rawHost)) {
+    return undefined;
+  }
+  return `${proto}://${rawHost}`;
 }
 
-function ensurePropertyImagesDir() {
-  if (!fs.existsSync(PROP_IMAGES_DIR)) {
-    fs.mkdirSync(PROP_IMAGES_DIR, { recursive: true });
-  }
+function getActivateUrl(req: Request): string | undefined {
+  const origin = getAppOrigin(req);
+  return origin ? `${origin}/staff/activate` : undefined;
 }
 
 function validateFileSignature(ext: string, buf: Buffer): boolean {
@@ -209,51 +253,63 @@ async function savePropertyImage(payload: {
   mimeType: string;
   base64Data: string;
 }): Promise<
-  | { ok: true; url: string; filename: string; storage: 'supabase' | 'local' }
-  | { ok: false; error: string }
+  | {
+      ok: true;
+      url: string;
+      filename: string;
+      bucket: string;
+      storagePath: string;
+      storage: 'supabase';
+    }
+  | { ok: false; status: 400 | 503; error: string }
 > {
   const cleanOriginal = path.basename(payload.originalName).replace(/[\r\n"]/g, '_').slice(0, 140);
   const ext = path.extname(cleanOriginal).toLowerCase();
   const expectedMime = ALLOWED_PROPERTY_IMAGE_TYPES[ext];
   if (!expectedMime || payload.mimeType !== expectedMime) {
-    return { ok: false, error: 'Unsupported image format. Please upload JPG, JPEG, PNG, or WebP.' };
+    return {
+      ok: false,
+      status: 400,
+      error: 'Unsupported image format. Please upload JPG, JPEG, PNG, or WebP.',
+    };
   }
   const rawBase64 = payload.base64Data.includes(',')
     ? payload.base64Data.slice(payload.base64Data.indexOf(',') + 1)
     : payload.base64Data;
   const buffer = Buffer.from(rawBase64, 'base64');
   if (buffer.length === 0 || buffer.length > MAX_UPLOAD_BYTES) {
-    return { ok: false, error: 'Each property image must be 5 MB or smaller.' };
+    return { ok: false, status: 400, error: 'Each property image must be 5 MB or smaller.' };
   }
   if (!validateFileSignature(ext, buffer)) {
-    return { ok: false, error: 'Image file contents do not match the selected image type.' };
-  }
-  const storedFilename = `${crypto.randomBytes(12).toString('hex')}${ext}`;
-
-  if (getSupabaseAdmin()) {
-    const uploaded = await uploadPropertyImageToSupabase(storedFilename, buffer, expectedMime);
-    if (!uploaded.ok) {
-      return { ok: false, error: `Supabase Storage upload failed: ${uploaded.error}` };
-    }
     return {
-      ok: true,
-      filename: storedFilename,
-      url: uploaded.publicUrl,
-      storage: 'supabase',
+      ok: false,
+      status: 400,
+      error: 'Image file contents do not match the selected image type.',
     };
   }
-
-  ensurePropertyImagesDir();
-  const targetPath = path.resolve(PROP_IMAGES_DIR, storedFilename);
-  if (!targetPath.startsWith(PROP_IMAGES_DIR + path.sep)) {
-    return { ok: false, error: 'Invalid image destination.' };
+  if (!getSupabaseAdmin()) {
+    return {
+      ok: false,
+      status: 503,
+      error: `Supabase Storage is unavailable. Configure SUPABASE_URL (or VITE_SUPABASE_URL) and SUPABASE_SERVICE_ROLE_KEY, and create the public "${SUPABASE_PROPERTY_BUCKET}" bucket before uploading images.`,
+    };
   }
-  fs.writeFileSync(targetPath, buffer);
+  const storedFilename = `${crypto.randomBytes(12).toString('hex')}${ext}`;
+  const uploaded = await uploadPropertyImageToSupabase(storedFilename, buffer, expectedMime);
+  if (!uploaded.ok) {
+    return {
+      ok: false,
+      status: 503,
+      error: `Supabase Storage upload failed: ${uploaded.error}`,
+    };
+  }
   return {
     ok: true,
     filename: storedFilename,
-    url: `/api/public/property-images/${storedFilename}`,
-    storage: 'local',
+    url: uploaded.publicUrl,
+    bucket: uploaded.bucket,
+    storagePath: uploaded.path,
+    storage: 'supabase',
   };
 }
 
@@ -280,49 +336,43 @@ async function saveReportAttachment(payload: {
   originalName: string;
   mimeType: string;
   base64Data: string;
-}): Promise<{ ok: true; meta: ReportAttachmentMeta } | { ok: false; error: string }> {
+}): Promise<{ ok: true; meta: ReportAttachmentMeta } | { ok: false; status: 400 | 503; error: string }> {
   const cleanOriginal = path.basename(payload.originalName).replace(/[\r\n"]/g, '_').slice(0, 140);
   const ext = path.extname(cleanOriginal).toLowerCase();
   const allowedMimes = ALLOWED_UPLOAD_TYPES[ext];
   if (!allowedMimes || !allowedMimes.includes(payload.mimeType)) {
-    return { ok: false, error: 'Unsupported file type. Allowed formats: PDF, JPG, PNG, or DOCX.' };
+    return {
+      ok: false,
+      status: 400,
+      error: 'Unsupported file type. Allowed formats: PDF, JPG, PNG, or DOCX.',
+    };
   }
   const rawBase64 = payload.base64Data.includes(',')
     ? payload.base64Data.slice(payload.base64Data.indexOf(',') + 1)
     : payload.base64Data;
   const buffer = Buffer.from(rawBase64, 'base64');
   if (buffer.length === 0 || buffer.length > MAX_UPLOAD_BYTES) {
-    return { ok: false, error: 'Attachment must be between 1 byte and 5 MB.' };
+    return { ok: false, status: 400, error: 'Attachment must be between 1 byte and 5 MB.' };
   }
   if (!validateFileSignature(ext, buffer)) {
-    return { ok: false, error: 'File contents do not match the declared file type.' };
+    return { ok: false, status: 400, error: 'File contents do not match the declared file type.' };
   }
-  const storedFilename = `${crypto.randomBytes(12).toString('hex')}${ext}`;
-
-  // Prefer private Supabase Storage bucket when configured
-  if (getSupabaseAdmin()) {
-    const uploaded = await uploadReportAttachmentToSupabase(storedFilename, buffer, payload.mimeType);
-    if (!uploaded.ok) {
-      return { ok: false, error: `Secure attachment upload failed: ${uploaded.error}` };
-    }
+  if (!getSupabaseAdmin()) {
     return {
-      ok: true,
-      meta: {
-        originalName: cleanOriginal,
-        mimeType: payload.mimeType,
-        sizeBytes: buffer.length,
-        storedFilename,
-        storage: 'supabase',
-      },
+      ok: false,
+      status: 503,
+      error: `Supabase Storage is unavailable. Configure SUPABASE_URL (or VITE_SUPABASE_URL) and SUPABASE_SERVICE_ROLE_KEY, and create the private "${SUPABASE_REPORTS_BUCKET}" bucket before uploading report attachments.`,
     };
   }
-
-  ensureUploadsDir();
-  const targetPath = path.resolve(UPLOADS_DIR, storedFilename);
-  if (!targetPath.startsWith(UPLOADS_DIR + path.sep)) {
-    return { ok: false, error: 'Invalid upload destination.' };
+  const storedFilename = `${crypto.randomBytes(12).toString('hex')}${ext}`;
+  const uploaded = await uploadReportAttachmentToSupabase(storedFilename, buffer, payload.mimeType);
+  if (!uploaded.ok) {
+    return {
+      ok: false,
+      status: 503,
+      error: `Secure attachment upload failed: ${uploaded.error}`,
+    };
   }
-  fs.writeFileSync(targetPath, buffer);
   return {
     ok: true,
     meta: {
@@ -330,7 +380,8 @@ async function saveReportAttachment(payload: {
       mimeType: payload.mimeType,
       sizeBytes: buffer.length,
       storedFilename,
-      storage: 'local',
+      storage: 'supabase',
+      bucket: uploaded.bucket,
     },
   };
 }
@@ -378,40 +429,59 @@ async function getBearerAuth(
   | { ok: true; user: SafeUser; payload: TokenPayload }
   | { ok: false; reason: 'missing' | 'invalid' | 'csrf'; clearCookie: boolean }
 > {
-  const extracted = extractTokenFromRequest(req);
-  if (!extracted) return { ok: false, reason: 'missing', clearCookie: false };
+  const candidates = extractTokenCandidates(req);
+  if (candidates.length === 0) return { ok: false, reason: 'missing', clearCookie: false };
 
-  if (extracted.source === 'cookie' && !verifyCookieCsrf(req)) {
-    return { ok: false, reason: 'csrf', clearCookie: false };
-  }
+  let lastReason: 'missing' | 'invalid' | 'csrf' = 'invalid';
+  let shouldClearCookie = false;
 
-  const clearCookie = extracted.source === 'cookie';
-  const payload = verifySessionToken(extracted.token);
-  if (!payload) return { ok: false, reason: 'invalid', clearCookie };
-
-  if (await isTokenRevoked(payload.jti)) {
-    return { ok: false, reason: 'invalid', clearCookie };
-  }
-
-  if (payload.envOverride) {
-    const envCeo = getEnvCeoCredentials();
-    if (!envCeo) return { ok: false, reason: 'invalid', clearCookie };
-    const expectedFp = computeEnvPasscodeFingerprint(envCeo.passcode);
-    if (!payload.envFp || !safeEqualString(payload.envFp, expectedFp)) {
-      return { ok: false, reason: 'invalid', clearCookie };
+  for (const extracted of candidates) {
+    if (extracted.source === 'cookie' && !verifyCookieCsrf(req)) {
+      lastReason = 'csrf';
+      continue;
     }
-    return { ok: true, user: envCeoVirtualUser(envCeo.email), payload };
+
+    const payload = verifySessionToken(extracted.token);
+    if (!payload) {
+      if (extracted.source === 'cookie') shouldClearCookie = true;
+      lastReason = 'invalid';
+      continue;
+    }
+
+    if (await isTokenRevoked(payload.jti)) {
+      if (extracted.source === 'cookie') shouldClearCookie = true;
+      lastReason = 'invalid';
+      continue;
+    }
+
+    if (payload.envOverride) {
+      const envCeo = getEnvCeoCredentials();
+      if (!envCeo) {
+        if (extracted.source === 'cookie') shouldClearCookie = true;
+        continue;
+      }
+      const expectedFp = computeEnvPasscodeFingerprint(envCeo.passcode);
+      if (!payload.envFp || !safeEqualString(payload.envFp, expectedFp)) {
+        if (extracted.source === 'cookie') shouldClearCookie = true;
+        continue;
+      }
+      return { ok: true, user: envCeoVirtualUser(envCeo.email), payload };
+    }
+
+    const db = getDb();
+    const profile = db.profiles.find((p) => p.id === payload.sub);
+    if (!profile || profile.status !== 'active') {
+      if (extracted.source === 'cookie') shouldClearCookie = true;
+      continue;
+    }
+    if ((payload.ver ?? 1) !== (profile.tokenVersion ?? 1)) {
+      if (extracted.source === 'cookie') shouldClearCookie = true;
+      continue;
+    }
+    return { ok: true, user: toSafeUser(profile), payload };
   }
 
-  const db = getDb();
-  const profile = db.profiles.find((p) => p.id === payload.sub);
-  if (!profile || profile.status !== 'active') {
-    return { ok: false, reason: 'invalid', clearCookie };
-  }
-  if ((payload.ver ?? 1) !== (profile.tokenVersion ?? 1)) {
-    return { ok: false, reason: 'invalid', clearCookie };
-  }
-  return { ok: true, user: toSafeUser(profile), payload };
+  return { ok: false, reason: lastReason, clearCookie: shouldClearCookie };
 }
 
 async function requireAuth(req: Request, res: Response, next: NextFunction) {
@@ -422,8 +492,8 @@ async function requireAuth(req: Request, res: Response, next: NextFunction) {
       res.status(resolved.reason === 'csrf' ? 403 : 401).json({
         error:
           resolved.reason === 'csrf'
-            ? 'Cross-site request blocked for security.'
-            : 'Authentication required. Please log in.',
+            ? 'This request was blocked for safety. Please refresh the page and try again.'
+            : 'Your session has ended. Please sign in again.',
       });
       return;
     }
@@ -431,7 +501,7 @@ async function requireAuth(req: Request, res: Response, next: NextFunction) {
     req.authTokenPayload = resolved.payload;
     next();
   } catch {
-    res.status(401).json({ error: 'Authentication required. Please log in.' });
+    res.status(401).json({ error: 'Your session has ended. Please sign in again.' });
   }
 }
 
@@ -443,20 +513,45 @@ async function requireCeo(req: Request, res: Response, next: NextFunction) {
       res.status(resolved.reason === 'csrf' ? 403 : 401).json({
         error:
           resolved.reason === 'csrf'
-            ? 'Cross-site request blocked for security.'
-            : 'Authentication required. Please log in.',
+            ? 'This request was blocked for safety. Please refresh the page and try again.'
+            : 'Your session has ended. Please sign in again.',
       });
       return;
     }
     if (resolved.user.role !== 'ceo') {
-      res.status(403).json({ error: 'Administrator (CEO) authorization required.' });
+      res.status(403).json({ error: 'Only the CEO can do this. Please sign in with the CEO account.' });
       return;
     }
     req.authUser = resolved.user;
     req.authTokenPayload = resolved.payload;
     next();
   } catch {
-    res.status(401).json({ error: 'Authentication required. Please log in.' });
+    res.status(401).json({ error: 'Your session has ended. Please sign in again.' });
+  }
+}
+
+async function requireManagerOrCeo(req: Request, res: Response, next: NextFunction) {
+  try {
+    const resolved = await getBearerAuth(req);
+    if (!resolved.ok) {
+      if (resolved.clearCookie) clearSessionCookie(res, req);
+      res.status(resolved.reason === 'csrf' ? 403 : 401).json({
+        error:
+          resolved.reason === 'csrf'
+            ? 'This request was blocked for safety. Please refresh the page and try again.'
+            : 'Your session has ended. Please sign in again.',
+      });
+      return;
+    }
+    if (resolved.user.role !== 'ceo' && resolved.user.role !== 'manager') {
+      res.status(403).json({ error: 'Only a manager or the CEO can do this.' });
+      return;
+    }
+    req.authUser = resolved.user;
+    req.authTokenPayload = resolved.payload;
+    next();
+  } catch {
+    res.status(401).json({ error: 'Your session has ended. Please sign in again.' });
   }
 }
 
@@ -671,7 +766,7 @@ app.get('/api/public/properties/:id', (req, res) => {
   res.json({ property: prop });
 });
 
-app.get('/api/public/property-images/:filename', (req, res) => {
+app.get('/api/public/property-images/:filename', async (req, res) => {
   const safeName = path.basename(req.params.filename);
   const ext = path.extname(safeName).toLowerCase();
   const mime = ALLOWED_PROPERTY_IMAGE_TYPES[ext];
@@ -680,14 +775,22 @@ app.get('/api/public/property-images/:filename', (req, res) => {
     return;
   }
   const fullPath = path.resolve(PROP_IMAGES_DIR, safeName);
-  if (!fullPath.startsWith(PROP_IMAGES_DIR + path.sep) || !fs.existsSync(fullPath)) {
-    res.status(404).json({ error: 'Image not found.' });
+  if (fullPath.startsWith(PROP_IMAGES_DIR + path.sep) && fs.existsSync(fullPath)) {
+    res.setHeader('Content-Type', mime);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.sendFile(fullPath);
     return;
   }
-  res.setHeader('Content-Type', mime);
-  res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('Cache-Control', 'public, max-age=86400');
-  res.sendFile(fullPath);
+  // If migrated to Supabase Storage property-images bucket, redirect cleanly to its permanent URL
+  if (getSupabaseAdmin()) {
+    const publicUrl = await findSupabasePropertyImageUrl(safeName);
+    if (publicUrl) {
+      res.redirect(302, publicUrl);
+      return;
+    }
+  }
+  res.status(404).json({ error: 'Image not found.' });
 });
 
 app.post('/api/public/enquiries', (req, res) => {
@@ -1153,10 +1256,13 @@ const AUTH_WINDOW_MS = 15 * 60 * 1000;
 app.get('/api/auth/bootstrap-status', (_req, res) => {
   const envConfigured = Boolean(getEnvCeoCredentials());
   const claimed = hasDbCeo();
+  const persistence = getPersistenceStatus();
   res.json({
     envPasscodeConfigured: envConfigured,
     sessionSecretConfigured: isSessionSecretConfigured(),
-    needsInitialCeoSetup: !envConfigured && !claimed,
+    needsInitialCeoSetup: !envConfigured && !claimed && persistence.mode !== 'supabase_unavailable',
+    emailOtpReady: isSupabaseEmailOtpConfigured(),
+    persistence,
   });
 });
 
@@ -1333,7 +1439,14 @@ app.post('/api/auth/login', async (req, res) => {
 
   const db = getDb();
   const profile = db.profiles.find((p) => p.email.toLowerCase() === email);
-  if (!profile || !verifyPassword(password, profile.passwordSalt, profile.passwordHash)) {
+  let authenticated = Boolean(profile && verifyPassword(password, profile.passwordSalt, profile.passwordHash));
+  if (!authenticated && profile && isSupabaseEmailOtpConfigured()) {
+    const sbCheck = await verifySupabasePassword(email, password);
+    if (sbCheck.ok) {
+      authenticated = true;
+    }
+  }
+  if (!profile || !authenticated) {
     await recordFailedAttempt('Invalid email or password.');
     return;
   }
@@ -1374,10 +1487,16 @@ app.post('/api/auth/login', async (req, res) => {
   res.json({ token, user: toSafeUser(profile) });
 });
 
-const staffLoginSchema = z.object({
-  staffCode: z.string().trim().min(3, 'Enter your Staff Code (e.g. PGE-STAFF-0001).').max(40),
-  password: z.string().min(1, 'Password is required.').max(128),
-});
+const staffLoginSchema = z
+  .object({
+    identifier: z.string().trim().min(3).max(160).optional(),
+    staffCode: z.string().trim().min(3).max(160).optional(),
+    password: z.string().min(1, 'Password is required.').max(128),
+  })
+  .refine((data) => Boolean((data.identifier || data.staffCode || '').trim()), {
+    message: 'Enter your work email or Staff Code (e.g. PGE-STAFF-0001).',
+    path: ['identifier'],
+  });
 
 app.post('/api/auth/staff-login', async (req, res) => {
   const ip = getClientIp(req);
@@ -1400,12 +1519,14 @@ app.post('/api/auth/staff-login', async (req, res) => {
     res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid credentials.' });
     return;
   }
-  const normalizedCode = parsed.data.staffCode.trim().toUpperCase();
+  const rawIdentifier = (parsed.data.identifier || parsed.data.staffCode || '').trim();
+  const isEmailLogin = rawIdentifier.includes('@');
+  const normalizedIdentifier = isEmailLogin ? rawIdentifier.toLowerCase() : rawIdentifier.toUpperCase();
   const password = parsed.data.password;
 
-  const failKey = buildRateKey('staff_code_fail', normalizedCode);
+  const failKey = buildRateKey(isEmailLogin ? 'staff_email_fail' : 'staff_code_fail', normalizedIdentifier);
 
-  // Pre-check Staff Code failure lock without extending the lockout
+  // Pre-check account failure lock without extending the lockout
   const accountStatus = await getRateLimitStatus(failKey);
   if (!accountStatus.allowed) {
     res.setHeader('Retry-After', String(accountStatus.retryAfterSec));
@@ -1418,11 +1539,20 @@ app.post('/api/auth/staff-login', async (req, res) => {
   }
 
   const db = getDb();
-  const profile = db.profiles.find(
-    (p) => (p.staffId || '').trim().toUpperCase() === normalizedCode
+  const profile = db.profiles.find((p) =>
+    isEmailLogin
+      ? p.email.trim().toLowerCase() === normalizedIdentifier
+      : (p.staffId || '').trim().toUpperCase() === normalizedIdentifier
   );
-  if (!profile || !verifyPassword(password, profile.passwordSalt, profile.passwordHash)) {
-    const [codeLimit] = await Promise.all([
+  let staffAuthenticated = Boolean(profile && verifyPassword(password, profile.passwordSalt, profile.passwordHash));
+  if (!staffAuthenticated && profile && isSupabaseEmailOtpConfigured()) {
+    const sbCheck = await verifySupabasePassword(profile.email, password);
+    if (sbCheck.ok) {
+      staffAuthenticated = true;
+    }
+  }
+  if (!profile || !staffAuthenticated) {
+    const [accountLimit] = await Promise.all([
       checkAndIncrementRateLimit(
         failKey,
         LOGIN_MAX_FAILED_ATTEMPTS - 1,
@@ -1431,8 +1561,8 @@ app.post('/api/auth/staff-login', async (req, res) => {
       ),
       checkAndIncrementRateLimit(ipFailKey, 25, AUTH_WINDOW_MS, 60_000),
     ]);
-    if (!codeLimit.allowed) {
-      const retryAfterSec = codeLimit.retryAfterSec || 30;
+    if (!accountLimit.allowed) {
+      const retryAfterSec = accountLimit.retryAfterSec || 30;
       res.setHeader('Retry-After', String(retryAfterSec));
       res.status(429).json({
         error: LOGIN_LOCK_MESSAGE,
@@ -1443,8 +1573,8 @@ app.post('/api/auth/staff-login', async (req, res) => {
       return;
     }
     res.status(401).json({
-      error: 'Invalid Staff Code or password.',
-      remainingAttempts: Math.max(0, LOGIN_MAX_FAILED_ATTEMPTS - codeLimit.attempts),
+      error: 'Invalid email, Staff Code, or password.',
+      remainingAttempts: Math.max(0, LOGIN_MAX_FAILED_ATTEMPTS - accountLimit.attempts),
       locked: false,
     });
     return;
@@ -1469,10 +1599,12 @@ app.post('/api/auth/staff-login', async (req, res) => {
     actorId: profile.id,
     actorName: profile.fullName,
     actorRole: profile.role,
-    action: 'Staff Code Login',
+    action: isEmailLogin ? 'Staff Email Login' : 'Staff Code Login',
     targetType: 'session',
     targetId: profile.id,
-    details: `Signed in via Staff Code ${profile.staffId || normalizedCode}.`,
+    details: isEmailLogin
+      ? `Signed in via work email ${profile.email}.`
+      : `Signed in via Staff Code ${profile.staffId || normalizedIdentifier}.`,
   });
   saveDb();
 
@@ -1486,23 +1618,25 @@ app.post('/api/auth/staff-login', async (req, res) => {
   res.json({ token, user: toSafeUser(profile) });
 });
 
-app.post('/api/auth/logout', requireAuth, async (req, res) => {
-  const payload = req.authTokenPayload;
-  const user = req.authUser!;
-  if (payload?.jti) {
-    await revokeSessionToken(payload.jti, user.id, payload.exp, 'logout');
+app.post('/api/auth/logout', async (req, res) => {
+  const auth = await getBearerAuth(req);
+  if (auth.ok) {
+    const { payload, user } = auth;
+    if (payload?.jti) {
+      await revokeSessionToken(payload.jti, user.id, payload.exp, 'logout');
+    }
+    logAudit({
+      actorId: user.id,
+      actorName: user.fullName,
+      actorRole: user.role,
+      action: 'User Logout',
+      targetType: 'session',
+      targetId: user.id,
+      details: `${user.role.toUpperCase()} session revoked server-side.`,
+    });
+    saveDb();
   }
   clearSessionCookie(res, req);
-  logAudit({
-    actorId: user.id,
-    actorName: user.fullName,
-    actorRole: user.role,
-    action: 'User Logout',
-    targetType: 'session',
-    targetId: user.id,
-    details: `${user.role.toUpperCase()} session revoked server-side.`,
-  });
-  saveDb();
   res.json({ ok: true });
 });
 
@@ -1608,6 +1742,15 @@ app.post('/api/auth/change-password', requireAuth, async (req, res) => {
     ver: profile.tokenVersion,
   });
 
+  // Keep Supabase Auth password in sync when configured
+  if (getSupabaseAdmin()) {
+    const { data: usersData } = await getSupabaseAdmin()!.auth.admin.listUsers({ perPage: 200 });
+    const match = usersData?.users?.find((u) => (u.email || '').toLowerCase() === profile.email.toLowerCase());
+    if (match) {
+      await updateSupabaseAuthUserPassword(match.id, parsed.data.newPassword);
+    }
+  }
+
   logAudit({
     actorId: user.id,
     actorName: user.fullName,
@@ -1622,6 +1765,190 @@ app.post('/api/auth/change-password', requireAuth, async (req, res) => {
   res.json({ ok: true, token: nextToken, user: toSafeUser(profile) });
 });
 
+const EXPIRED_LINK_MESSAGE = 'This link has expired. Please ask the CEO to send a new invitation.';
+
+// Public endpoint: Invited staff open the link from Supabase Auth, send their session token, and set their password
+app.post('/api/auth/staff-activate', async (req, res) => {
+  const ip = getClientIp(req);
+  const ipLimit = await checkAndIncrementRateLimit(
+    buildRateKey('invite_activate_ip', ip),
+    10,
+    AUTH_WINDOW_MS,
+    5 * 60_000
+  );
+  if (!ipLimit.allowed) {
+    res.setHeader('Retry-After', String(ipLimit.retryAfterSec));
+    res.status(429).json({
+      error: 'Too many tries. Please wait about one minute, then try again.',
+      retryAfterSec: ipLimit.retryAfterSec,
+    });
+    return;
+  }
+
+  const schema = z.object({
+    accessToken: z.string().trim().min(20, EXPIRED_LINK_MESSAGE).max(4096),
+    password: z.string().min(8, 'Password must be at least 8 characters.').max(128),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Check your details and try again.' });
+    return;
+  }
+
+  if (!isSupabaseEmailOtpConfigured()) {
+    res.status(503).json({
+      error: 'Account setup is not available right now. Please contact the CEO for help.',
+    });
+    return;
+  }
+
+  if (getPersistenceStatus().mode === 'supabase_unavailable') {
+    res.status(503).json({
+      error: 'The database is not set up yet, so your account was not activated. Please contact the CEO and try again later.',
+    });
+    return;
+  }
+
+  const authRes = await getSupabaseUserByAccessToken(parsed.data.accessToken);
+  if (!authRes.ok) {
+    res.status(410).json({ error: EXPIRED_LINK_MESSAGE });
+    return;
+  }
+
+  const authUser = authRes.user;
+  const email = authUser.email.toLowerCase();
+
+  const db = getDb();
+  const matchingInvites = (db.staffInvitations || [])
+    .filter((inv) => inv.email.toLowerCase() === email)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
+  if (matchingInvites.length === 0) {
+    res.status(410).json({ error: EXPIRED_LINK_MESSAGE });
+    return;
+  }
+
+  const invite = matchingInvites.find((inv) => inv.status === 'pending');
+  if (!invite) {
+    res.status(410).json({ error: EXPIRED_LINK_MESSAGE });
+    return;
+  }
+
+  if (Date.parse(invite.expiresAt) <= Date.now()) {
+    invite.status = 'expired';
+    invite.updatedAt = new Date().toISOString();
+    saveDb();
+    res.status(410).json({ error: EXPIRED_LINK_MESSAGE });
+    return;
+  }
+
+  if (invite.supabaseUserId && invite.supabaseUserId !== authUser.id) {
+    res.status(410).json({ error: EXPIRED_LINK_MESSAGE });
+    return;
+  }
+
+  if (db.profiles.some((p) => p.email.toLowerCase() === email)) {
+    invite.status = 'revoked';
+    invite.updatedAt = new Date().toISOString();
+    saveDb();
+    res.status(409).json({ error: EXPIRED_LINK_MESSAGE });
+    return;
+  }
+
+  const pwRes = await setSupabaseInvitedUserPassword({
+    supabaseUserId: authUser.id,
+    password: parsed.data.password,
+    metadata: {
+      invited_by_pinnacle: true,
+      full_name: invite.fullName,
+      role: invite.role,
+      staff_id: invite.staffId,
+      department: invite.department,
+    },
+  });
+  if (!pwRes.ok) {
+    res.status(400).json({ error: pwRes.error });
+    return;
+  }
+
+  const now = new Date().toISOString();
+  const { hash, salt } = hashPassword(parsed.data.password);
+  const profile = {
+    id: authUser.id,
+    staffId: invite.staffId,
+    fullName: invite.fullName,
+    email,
+    phone: invite.phone,
+    role: invite.role, // Strictly from CEO invitation record — never client input!
+    department: invite.department,
+    jobPosition: invite.jobPosition,
+    status: 'active' as const,
+    employmentStatus: 'Active' as const,
+    dateJoined: now.slice(0, 10),
+    mustChangePassword: false,
+    passwordHash: hash,
+    passwordSalt: salt,
+    tokenVersion: 1,
+    createdBy: invite.invitedById,
+    createdAt: now,
+    updatedAt: now,
+    lastLoginAt: now,
+  };
+  db.profiles.push(profile);
+
+  invite.status = 'accepted';
+  invite.usedAt = now;
+  invite.supabaseUserId = authUser.id;
+  invite.updatedAt = now;
+
+  // Also ensure relational public.profiles table stays in sync when Supabase schema is ready
+  const sbAdmin = getSupabaseAdmin();
+  if (sbAdmin) {
+    try {
+      await sbAdmin.from('profiles').upsert(
+        {
+          id: authUser.id,
+          full_name: profile.fullName,
+          email: profile.email,
+          phone: profile.phone,
+          role: profile.role,
+          department: profile.department,
+          job_position: profile.jobPosition,
+          staff_id: profile.staffId,
+          status: 'active',
+          employment_status: 'Active',
+          must_change_password: false,
+          date_joined: profile.dateJoined,
+          updated_at: now,
+        },
+        { onConflict: 'id' }
+      );
+    } catch (err) {
+      console.error('Relational profiles sync warning:', err instanceof Error ? err.message : err);
+    }
+  }
+
+  logAudit({
+    actorId: profile.id,
+    actorName: profile.fullName,
+    actorRole: profile.role,
+    action: 'Staff Invitation Activated',
+    targetType: 'profile',
+    targetId: profile.id,
+    details: `${profile.fullName} (${profile.staffId}) activated ${profile.role} account via invitation link.`,
+  });
+  saveDb();
+
+  const token = signSessionToken({
+    sub: profile.id,
+    role: profile.role,
+    email: profile.email,
+    ver: profile.tokenVersion,
+  });
+  setSessionCookie(res, req, token);
+  res.status(201).json({ ok: true, token, user: toSafeUser(profile) });
+});
+
 // ======================================================
 // WORKSPACE BOOTSTRAP (ROLE-SCOPED SERVER-SIDE ACCESS)
 // ======================================================
@@ -1630,7 +1957,8 @@ app.get('/api/workspace/bootstrap', requireAuth, (req, res) => {
   const db = getDb();
   const user = req.authUser!;
 
-  if (user.role === 'ceo') {
+  if (user.role === 'ceo' || user.role === 'manager') {
+    const isCeo = user.role === 'ceo';
     res.json({
       user,
       properties: db.properties,
@@ -1648,12 +1976,16 @@ app.get('/api/workspace/bootstrap', requireAuth, (req, res) => {
       investments: db.investments,
       investmentEnquiries: db.investmentEnquiries,
       consultations: db.consultations,
-      notifications: db.notifications.filter((n) => n.recipientRole === 'ceo' || n.recipientUserId === user.id),
+      notifications: db.notifications.filter(
+        (n) => (isCeo && n.recipientRole === 'ceo') || n.recipientUserId === user.id
+      ),
       staff: db.profiles.map(toSafeUser),
-      auditEvents: db.auditEvents,
+      staffInvitations: isCeo ? db.staffInvitations || [] : [],
+      emailOtpReady: isSupabaseEmailOtpConfigured(),
+      auditEvents: isCeo ? db.auditEvents : [],
       settings: db.settings,
-      sheetsConfig: db.sheetsConfig,
-      sheetsSyncLogs: db.sheetsSyncLogs,
+      sheetsConfig: isCeo ? db.sheetsConfig : undefined,
+      sheetsSyncLogs: isCeo ? db.sheetsSyncLogs : [],
       sheetsEnvConfigured: Boolean(process.env.GOOGLE_SERVICE_ACCOUNT_JSON?.trim()),
     });
     return;
@@ -2278,7 +2610,7 @@ app.post('/api/reports', requireAuth, async (req, res) => {
   if (d.attachment) {
     const uploadRes = await saveReportAttachment(d.attachment);
     if (!uploadRes.ok) {
-      res.status(400).json({ error: uploadRes.error });
+      res.status(uploadRes.status || 400).json({ error: uploadRes.error });
       return;
     }
     savedAttachment = uploadRes.meta;
@@ -2402,7 +2734,7 @@ app.patch('/api/reports/:id', requireAuth, async (req, res) => {
   if (d.attachment) {
     const uploadRes = await saveReportAttachment(d.attachment);
     if (!uploadRes.ok) {
-      res.status(400).json({ error: uploadRes.error });
+      res.status(uploadRes.status || 400).json({ error: uploadRes.error });
       return;
     }
     if (report.attachment) await deleteStoredAttachmentFile(report.attachment);
@@ -2547,7 +2879,13 @@ app.get('/api/reports/:id/attachment', requireAuth, async (req, res) => {
   const safeStored = path.basename(report.attachment.storedFilename);
   const downloadName = path.basename(report.attachment.originalName).replace(/[\r\n"]/g, '_');
 
-  if (report.attachment.storage === 'supabase' && getSupabaseAdmin()) {
+  if (report.attachment.storage === 'supabase') {
+    if (!getSupabaseAdmin()) {
+      res.status(503).json({
+        error: 'Supabase Storage is temporarily unavailable. Please try downloading this attachment again shortly.',
+      });
+      return;
+    }
     const buf = await downloadReportAttachmentFromSupabase(safeStored);
     if (!buf) {
       res.status(404).json({ error: 'Attachment file is missing from Supabase Storage.' });
@@ -2859,10 +3197,17 @@ app.post('/api/admin/properties/upload-image', requireCeo, async (req, res) => {
   try {
     const saved = await savePropertyImage(parsed.data);
     if (!saved.ok) {
-      res.status(400).json({ error: saved.error });
+      res.status(saved.status || 400).json({ error: saved.error });
       return;
     }
-    res.status(201).json({ ok: true, url: saved.url, filename: saved.filename, storage: saved.storage });
+    res.status(201).json({
+      ok: true,
+      url: saved.url,
+      filename: saved.filename,
+      bucket: saved.bucket,
+      storagePath: saved.storagePath,
+      storage: saved.storage,
+    });
   } catch (err) {
     res.status(500).json({
       error: err instanceof Error ? err.message : 'Unable to save property image.',
@@ -3128,7 +3473,8 @@ app.post('/api/admin/properties/video-upload-url', requireCeo, async (req, res) 
   try {
     const signed = await createPropertyVideoSignedUpload(storedFilename);
     if (!signed.ok) {
-      res.status(502).json({ error: signed.error });
+      const status = /does not exist|not configured/i.test(signed.error) ? 503 : 502;
+      res.status(status).json({ error: signed.error });
       return;
     }
     res.status(201).json({
@@ -3300,13 +3646,289 @@ app.get('/api/admin/staff/next-code', requireCeo, (_req, res) => {
   res.json({ staffCode: generateNextStaffCode(db) });
 });
 
-app.post('/api/admin/staff', requireCeo, (req, res) => {
+// ======================================================
+// CEO STAFF INVITATIONS (SUPABASE AUTH INVITE LINKS)
+// ======================================================
+
+app.get('/api/admin/staff/invitations', requireCeo, (_req, res) => {
+  const db = getDb();
+  const list = (db.staffInvitations || []).slice().sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  res.json({
+    invitations: list,
+    emailOtpReady: isSupabaseEmailOtpConfigured(),
+  });
+});
+
+app.post('/api/admin/staff/invite', requireCeo, async (req, res) => {
+  const inviteLimit = await checkAndIncrementRateLimit(
+    buildRateKey('ceo_invite_ip', getClientIp(req)),
+    20,
+    AUTH_WINDOW_MS
+  );
+  if (!inviteLimit.allowed) {
+    res.setHeader('Retry-After', String(inviteLimit.retryAfterSec));
+    res.status(429).json({
+      error: 'Too many invitation requests. Please wait about one minute, then try again.',
+      retryAfterSec: inviteLimit.retryAfterSec,
+    });
+    return;
+  }
+
+  const schema = z.object({
+    fullName: z.string().trim().min(2).max(120),
+    email: z.string().trim().email().max(160),
+    phone: phoneSchema,
+    role: z.enum(['staff', 'manager', 'ceo']).default('staff'),
+    department: z.string().trim().min(2).max(80).default('Sales & Advisory'),
+    jobPosition: z.string().trim().max(80).optional().default('Sales Officer'),
+    staffId: z.string().trim().max(40).optional().default(''),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Please check the invitation details and try again.' });
+    return;
+  }
+
+  if (!isSupabaseEmailOtpConfigured()) {
+    res.status(503).json({
+      error: 'Email invitations are not set up yet. Open Settings & Storage to finish setup, then try again.',
+    });
+    return;
+  }
+
+  if (getPersistenceStatus().mode === 'supabase_unavailable') {
+    res.status(503).json({
+      error: 'The database is not set up yet, so no email was sent. Open Settings & Storage to finish setup, then try again.',
+    });
+    return;
+  }
+
+  const db = getDb();
+  const email = parsed.data.email.toLowerCase();
+  if (db.profiles.some((p) => p.email.toLowerCase() === email)) {
+    res.status(409).json({ error: 'A staff account with this email already exists.' });
+    return;
+  }
+
+  if (!db.staffInvitations) db.staffInvitations = [];
+  const requestedCode = parsed.data.staffId.trim().toUpperCase();
+  const staffId = requestedCode || generateNextStaffCode(db);
+  if (db.profiles.some((p) => (p.staffId || '').trim().toUpperCase() === staffId)) {
+    res.status(409).json({ error: `Staff Code ${staffId} is already in use.` });
+    return;
+  }
+
+  // Revoke any prior pending invite for the same email and remove its unactivated Auth stub
+  const priorPending = db.staffInvitations.filter(
+    (existing) => existing.email.toLowerCase() === email && existing.status === 'pending'
+  );
+  for (const existing of priorPending) {
+    existing.status = 'revoked';
+    existing.updatedAt = new Date().toISOString();
+    if (existing.supabaseUserId) {
+      await deleteUnactivatedSupabaseUser(existing.supabaseUserId, email);
+    }
+  }
+
+  const activateUrl = getActivateUrl(req);
+  const inviteRes = await sendSupabaseInviteLink(
+    email,
+    {
+      invited_by_pinnacle: true,
+      full_name: parsed.data.fullName,
+      staff_id: staffId,
+      role: parsed.data.role,
+    },
+    activateUrl
+  );
+  if (!inviteRes.ok) {
+    if (inviteRes.rateLimited) {
+      if (inviteRes.retryAfterSec) res.setHeader('Retry-After', String(inviteRes.retryAfterSec));
+      res.status(429).json({
+        error: inviteRes.error,
+        retryAfterSec: inviteRes.retryAfterSec,
+      });
+      return;
+    }
+    res.status(inviteRes.alreadyRegistered ? 409 : 502).json({ error: inviteRes.error });
+    return;
+  }
+
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString();
+  const invitation: StaffInvitationRecord = {
+    id: genId('inv'),
+    email,
+    fullName: parsed.data.fullName,
+    phone: parsed.data.phone,
+    staffId,
+    department: parsed.data.department,
+    jobPosition: parsed.data.jobPosition || 'Sales Officer',
+    role: parsed.data.role,
+    status: 'pending',
+    expiresAt,
+    attempts: 0,
+    maxAttempts: 5,
+    usedAt: null,
+    invitedById: req.authUser!.id,
+    invitedByName: req.authUser!.fullName,
+    supabaseUserId: inviteRes.supabaseUserId,
+    lastSentAt: now.toISOString(),
+    createdAt: now.toISOString(),
+    updatedAt: now.toISOString(),
+  };
+  db.staffInvitations.unshift(invitation);
+
+  logAudit({
+    actorId: req.authUser!.id,
+    actorName: req.authUser!.fullName,
+    actorRole: 'ceo',
+    action: 'Staff Invitation Link Sent',
+    targetType: 'invitation',
+    targetId: invitation.id,
+    details: `Sent Supabase Auth invitation link to ${email} for ${invitation.fullName} (${staffId}, role=${invitation.role}).`,
+  });
+  saveDb();
+  res.status(201).json({ ok: true, invitation });
+});
+
+app.post('/api/admin/staff/invitations/:id/resend', requireCeo, async (req, res) => {
+  if (!isSupabaseEmailOtpConfigured()) {
+    res.status(503).json({
+      error: 'Email invitations are not set up yet. Open Settings & Storage to finish setup, then try again.',
+    });
+    return;
+  }
+  if (getPersistenceStatus().mode === 'supabase_unavailable') {
+    res.status(503).json({
+      error: 'The database is not set up yet, so no email was sent. Open Settings & Storage to finish setup, then try again.',
+    });
+    return;
+  }
+  const db = getDb();
+  const inv = (db.staffInvitations || []).find((i) => i.id === req.params.id);
+  if (!inv) {
+    res.status(404).json({ error: 'We could not find that invitation. Refresh the page and try again.' });
+    return;
+  }
+  if (inv.status !== 'pending' && inv.status !== 'expired') {
+    const statusMsg =
+      inv.status === 'accepted'
+        ? 'This staff member has already activated their account. No new invitation is needed.'
+        : inv.status === 'revoked'
+          ? 'This invitation was cancelled. Please send a new invitation instead.'
+          : 'This invitation can no longer be resent. Please send a new invitation.';
+    res.status(409).json({ error: statusMsg });
+    return;
+  }
+  if (db.profiles.some((p) => p.email.toLowerCase() === inv.email.toLowerCase())) {
+    inv.status = 'revoked';
+    inv.updatedAt = new Date().toISOString();
+    saveDb();
+    res.status(409).json({ error: 'A staff account with this email already exists.' });
+    return;
+  }
+  const resendLimit = await checkAndIncrementRateLimit(
+    buildRateKey('invite_resend', inv.email),
+    3,
+    AUTH_WINDOW_MS
+  );
+  if (!resendLimit.allowed) {
+    res.setHeader('Retry-After', String(resendLimit.retryAfterSec));
+    res.status(429).json({
+      error: 'Too many invitation requests for this email. Please wait about one minute, then try again.',
+      retryAfterSec: resendLimit.retryAfterSec,
+    });
+    return;
+  }
+
+  // Delete the previous unactivated Auth invite so the old link is invalidated and a fresh invite email can be sent
+  await deleteUnactivatedSupabaseUser(inv.supabaseUserId, inv.email);
+
+  const activateUrl = getActivateUrl(req);
+  const inviteRes = await sendSupabaseInviteLink(
+    inv.email,
+    {
+      invited_by_pinnacle: true,
+      full_name: inv.fullName,
+      staff_id: inv.staffId,
+      role: inv.role,
+    },
+    activateUrl
+  );
+  if (!inviteRes.ok) {
+    if (inviteRes.rateLimited) {
+      if (inviteRes.retryAfterSec) res.setHeader('Retry-After', String(inviteRes.retryAfterSec));
+      res.status(429).json({
+        error: inviteRes.error,
+        retryAfterSec: inviteRes.retryAfterSec,
+      });
+      return;
+    }
+    res.status(inviteRes.alreadyRegistered ? 409 : 502).json({ error: inviteRes.error });
+    return;
+  }
+  const now = new Date();
+  inv.status = 'pending';
+  inv.attempts = 0;
+  inv.supabaseUserId = inviteRes.supabaseUserId;
+  inv.lastSentAt = now.toISOString();
+  inv.expiresAt = new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString();
+  inv.updatedAt = now.toISOString();
+  logAudit({
+    actorId: req.authUser!.id,
+    actorName: req.authUser!.fullName,
+    actorRole: 'ceo',
+    action: 'Staff Invitation Link Resent',
+    targetType: 'invitation',
+    targetId: inv.id,
+    details: `Resent Supabase Auth invitation link to ${inv.email}.`,
+  });
+  saveDb();
+  res.json({ ok: true, invitation: inv });
+});
+
+app.post('/api/admin/staff/invitations/:id/revoke', requireCeo, async (req, res) => {
+  const db = getDb();
+  const inv = (db.staffInvitations || []).find((i) => i.id === req.params.id);
+  if (!inv) {
+    res.status(404).json({ error: 'We could not find that invitation. Refresh the page and try again.' });
+    return;
+  }
+  if (inv.status === 'accepted') {
+    res.status(409).json({
+      error: 'This staff member has already activated their account, so the invitation cannot be cancelled.',
+    });
+    return;
+  }
+  inv.status = 'revoked';
+  inv.updatedAt = new Date().toISOString();
+
+  // Remove the unactivated Auth invite stub so the old Supabase link stops working immediately
+  if (!db.profiles.some((p) => p.email.toLowerCase() === inv.email.toLowerCase())) {
+    await deleteUnactivatedSupabaseUser(inv.supabaseUserId, inv.email);
+  }
+
+  logAudit({
+    actorId: req.authUser!.id,
+    actorName: req.authUser!.fullName,
+    actorRole: 'ceo',
+    action: 'Staff Invitation Revoked',
+    targetType: 'invitation',
+    targetId: inv.id,
+    details: `Revoked pending invitation for ${inv.email} (${inv.staffId}).`,
+  });
+  saveDb();
+  res.json({ ok: true, invitation: inv });
+});
+
+app.post('/api/admin/staff', requireCeo, async (req, res) => {
   const schema = z.object({
     staffId: z.string().trim().max(40).optional().default(''),
     fullName: z.string().trim().min(2).max(120),
     email: z.string().trim().email().max(160),
     phone: phoneSchema,
-    role: z.enum(['staff', 'ceo']).default('staff'),
+    role: z.enum(['staff', 'manager', 'ceo']).default('staff'),
     department: z.string().trim().min(2).max(80).default('Sales & Advisory'),
     jobPosition: z.string().trim().max(80).optional().default('Sales Officer'),
     employmentStatus: z.enum(['Active', 'On Leave', 'Suspended', 'Dismissed', 'Inactive']).optional().default('Active'),
@@ -3315,7 +3937,13 @@ app.post('/api/admin/staff', requireCeo, (req, res) => {
   });
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid staff details.' });
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Please check the staff details and try again.' });
+    return;
+  }
+  if ((IS_VERCEL && !getSupabaseAdmin()) || getPersistenceStatus().mode === 'supabase_unavailable') {
+    res.status(503).json({
+      error: 'The database is not set up yet. Open Settings & Storage to finish setup before adding staff.',
+    });
     return;
   }
   const db = getDb();
@@ -3330,11 +3958,31 @@ app.post('/api/admin/staff', requireCeo, (req, res) => {
     res.status(409).json({ error: `Staff Code ${generatedStaffId} is already assigned to another staff member.` });
     return;
   }
+
+  let profileId = genId('usr');
+  if (getSupabaseAdmin()) {
+    const authRes = await upsertSupabaseAuthUser({
+      email,
+      password: parsed.data.tempPassword,
+      metadata: {
+        full_name: parsed.data.fullName,
+        role: parsed.data.role,
+        staff_id: generatedStaffId,
+        department: parsed.data.department,
+      },
+    });
+    if (!authRes.ok) {
+      res.status(409).json({ error: authRes.error });
+      return;
+    }
+    profileId = authRes.supabaseUserId;
+  }
+
   const { hash, salt } = hashPassword(parsed.data.tempPassword);
   const now = new Date().toISOString();
   const empStatus = parsed.data.employmentStatus || 'Active';
   const profile = {
-    id: genId('usr'),
+    id: profileId,
     staffId: generatedStaffId,
     fullName: parsed.data.fullName,
     email,
@@ -3370,9 +4018,7 @@ app.post('/api/admin/staff', requireCeo, (req, res) => {
     persistence,
     warning:
       persistence.mode !== 'supabase'
-        ? IS_VERCEL
-          ? 'Staff account was saved only to temporary serverless disk (/tmp). Connect Supabase (app_state_records) so this account persists and works across reloads and deployments.'
-          : 'Staff account was saved to local data/db.json only. Connect Supabase in both AI Studio and Vercel so accounts stay synced online.'
+        ? 'Staff account was saved to local data/db.json only. Connect Supabase so accounts persist across devices and deployments.'
         : undefined,
   });
 });
@@ -3385,20 +4031,20 @@ app.patch('/api/admin/staff/:id', requireCeo, (req, res) => {
     department: z.string().trim().max(80).optional(),
     jobPosition: z.string().trim().max(80).optional(),
     dateJoined: z.string().trim().max(40).optional(),
-    role: z.enum(['staff', 'ceo']).optional(),
+    role: z.enum(['staff', 'manager', 'ceo']).optional(),
     status: z.enum(['active', 'inactive', 'suspended', 'dismissed']).optional(),
     employmentStatus: z.enum(['Active', 'On Leave', 'Suspended', 'Dismissed', 'Inactive']).optional(),
     resetTempPassword: z.string().min(8).max(128).optional(),
   });
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid staff update.' });
+    res.status(400).json({ error: parsed.error.issues[0]?.message || 'Please check the staff details and try again.' });
     return;
   }
   const db = getDb();
   const profile = db.profiles.find((p) => p.id === req.params.id);
   if (!profile) {
-    res.status(404).json({ error: 'Staff profile not found.' });
+    res.status(404).json({ error: 'We could not find that staff account. Refresh the page and try again.' });
     return;
   }
   if (parsed.data.staffId !== undefined && parsed.data.staffId.trim()) {
@@ -3869,6 +4515,11 @@ app.get('/api/admin/export/:entity', requireCeo, (req, res) => {
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', `attachment; filename="pinnacle-${entity}.csv"`);
   res.send(csv);
+});
+
+// Return JSON 404 for unknown API endpoints instead of SPA HTML
+app.all('/api/*', (_req, res) => {
+  res.status(404).json({ error: 'API route not found.' });
 });
 
 // ======================================================

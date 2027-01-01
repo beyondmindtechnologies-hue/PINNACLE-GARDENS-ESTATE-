@@ -8,6 +8,7 @@ import {
   EyeOff,
   KeyRound,
   Lock,
+  MailCheck,
   Shield,
   ShieldAlert,
   UserCheck,
@@ -23,7 +24,7 @@ const BACKDROP_IMAGE_WEBP = '/src/assets/images/prop_detached_duplex_17984514452
 const LOCK_DURATION_SEC = 30;
 const LOCK_MESSAGE = 'Too many failed attempts. Please wait 30 seconds before trying again.';
 
-type LoginMode = 'ceo' | 'staff';
+type LoginMode = 'ceo' | 'staff' | 'invite';
 
 function LockoutTimerCard({ remainingSec }: { remainingSec: number }) {
   const clamped = Math.max(0, Math.min(LOCK_DURATION_SEC, remainingSec));
@@ -82,11 +83,12 @@ function LockoutTimerCard({ remainingSec }: { remainingSec: number }) {
 export function LoginPage() {
   const {
     user,
-    needsInitialCeoSetup,
+    isCheckingAuth,
     envPasscodeConfigured,
+    emailOtpReady,
+    persistence,
     login,
     staffLogin,
-    bootstrapCeo,
     changePassword,
   } = useAuth();
   const { notify } = useToast();
@@ -94,11 +96,8 @@ export function LoginPage() {
 
   const [mode, setMode] = useState<LoginMode>('ceo');
   const [email, setEmail] = useState('');
-  const [staffCode, setStaffCode] = useState('');
+  const [staffIdentifier, setStaffIdentifier] = useState('');
   const [password, setPassword] = useState('');
-  const [fullName, setFullName] = useState('');
-  const [phone, setPhone] = useState('');
-  const [confirmPw, setConfirmPw] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [remainingAttempts, setRemainingAttempts] = useState<number | null>(null);
@@ -119,6 +118,14 @@ export function LoginPage() {
   const isLocked = lockoutSec > 0;
 
   useEffect(() => {
+    if (!isCheckingAuth && user && !user.mustChangePassword) {
+      navigate(user.role === 'ceo' || user.role === 'manager' ? '/admin/dashboard' : '/staff/dashboard', {
+        replace: true,
+      });
+    }
+  }, [isCheckingAuth, user, navigate]);
+
+  useEffect(() => {
     if (lockoutSec <= 0) return;
     const timer = window.setTimeout(() => {
       setLockoutSec((prev) => {
@@ -135,7 +142,7 @@ export function LoginPage() {
 
   const handleLoginError = (err: unknown) => {
     if (err instanceof ApiError) {
-      if (err.status === 429 || err.locked) {
+      if (err.locked) {
         const retrySec = Math.max(1, Math.min(60, err.retryAfterSec || LOCK_DURATION_SEC));
         setLockoutSec(retrySec);
         setRemainingAttempts(0);
@@ -148,7 +155,9 @@ export function LoginPage() {
       setError(err.message);
       return;
     }
-    setError(err instanceof Error ? err.message : 'Unable to sign in.');
+    setError(
+      err instanceof Error ? err.message : 'Could not sign you in right now. Please try again.'
+    );
   };
 
   const handleModeSwitch = (nextMode: LoginMode) => {
@@ -171,10 +180,19 @@ export function LoginPage() {
       setForgotResult(res.message);
       notify('Reset request logged for CEO review.', 'success');
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Unable to submit reset request.', 'error');
+      notify(
+        err instanceof Error
+          ? err.message
+          : 'Could not send your reset request. Please try again.',
+        'error'
+      );
     } finally {
       setForgotBusy(false);
     }
+  };
+
+  const routeAfterAuth = (role: 'ceo' | 'manager' | 'staff') => {
+    navigate(role === 'ceo' || role === 'manager' ? '/admin/dashboard' : '/staff/dashboard');
   };
 
   const handleCeoLogin = async (e: React.FormEvent) => {
@@ -188,7 +206,7 @@ export function LoginPage() {
       setLockoutSec(0);
       notify(`Welcome back, ${signedIn.fullName}.`, 'success');
       if (signedIn.mustChangePassword) return;
-      navigate(signedIn.role === 'ceo' ? '/admin/dashboard' : '/staff/dashboard');
+      routeAfterAuth(signedIn.role);
     } catch (err) {
       handleLoginError(err);
     } finally {
@@ -202,37 +220,14 @@ export function LoginPage() {
     setError('');
     setBusy(true);
     try {
-      const signedIn = await staffLogin(staffCode, password);
+      const signedIn = await staffLogin(staffIdentifier.trim(), password);
       setRemainingAttempts(null);
       setLockoutSec(0);
       notify(`Welcome back, ${signedIn.fullName}.`, 'success');
       if (signedIn.mustChangePassword) return;
-      navigate(signedIn.role === 'ceo' ? '/admin/dashboard' : '/staff/dashboard');
+      routeAfterAuth(signedIn.role);
     } catch (err) {
       handleLoginError(err);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleBootstrap = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError('');
-    if (password.length < 8) {
-      setError('Please choose a password of at least 8 characters.');
-      return;
-    }
-    if (password !== confirmPw) {
-      setError('Passwords do not match.');
-      return;
-    }
-    setBusy(true);
-    try {
-      const ceo = await bootstrapCeo({ fullName, email, phone, password });
-      notify(`CEO account created for ${ceo.fullName}.`, 'success');
-      navigate('/admin/dashboard');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Setup failed.');
     } finally {
       setBusy(false);
     }
@@ -245,9 +240,13 @@ export function LoginPage() {
     try {
       const updated = await changePassword(currPw, newPw);
       notify('Password updated successfully.', 'success');
-      navigate(updated.role === 'ceo' ? '/admin/dashboard' : '/staff/dashboard');
+      routeAfterAuth(updated.role);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Password change failed.');
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Could not update your password. Please try again.'
+      );
     } finally {
       setBusy(false);
     }
@@ -299,22 +298,21 @@ export function LoginPage() {
                   Choose a permanent password to replace your temporary credentials.
                 </p>
               </>
-            ) : needsInitialCeoSetup ? (
-              <>
-                <h1 className="mt-5 pge-type-page text-[#0B1530]">Claim CEO Account</h1>
-                <p className="mt-1.5 text-sm text-[#667085]">
-                  Create the primary administrator account once. Public sign-up locks permanently afterwards.
-                </p>
-              </>
             ) : (
               <>
                 <h1 className="mt-5 pge-type-page text-[#0B1530]">
-                  {mode === 'ceo' ? 'Admin Login' : 'Staff Portal Login'}
+                  {mode === 'ceo'
+                    ? 'Admin Login'
+                    : mode === 'staff'
+                      ? 'Staff Portal Login'
+                      : 'Activate Staff Invite'}
                 </h1>
                 <p className="mt-1 text-sm text-[#667085]">
                   {mode === 'ceo'
                     ? 'CEO & Management access via registered email.'
-                    : 'Sign in with your assigned Staff Code.'}
+                    : mode === 'staff'
+                      ? 'Sign in with your work email or assigned Staff Code.'
+                      : 'Invitation-only staff account setup.'}
                 </p>
               </>
             )}
@@ -355,100 +353,70 @@ export function LoginPage() {
                 </Button>
               </form>
             </>
-          ) : needsInitialCeoSetup ? (
-            <>
-              {error && (
-                <div className="mb-4 rounded-xl bg-[#FEF3F2] border border-[#FECDCA] px-3.5 py-2.5 text-xs font-medium text-[#B42318]">
-                  {error}
-                </div>
-              )}
-              <form onSubmit={handleBootstrap} className="space-y-4">
-                <div>
-                  <FieldLabel required>Full Name</FieldLabel>
-                  <TextInput
-                    placeholder="e.g. Adeoye Balogun"
-                    required
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
-                  />
-                </div>
-                <div>
-                  <FieldLabel required>CEO Email Address</FieldLabel>
-                  <TextInput
-                    type="email"
-                    placeholder="you@gmail.com"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                  />
-                </div>
-                <div>
-                  <FieldLabel>Phone Number</FieldLabel>
-                  <TextInput
-                    placeholder="+234 800 000 0000"
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                  />
-                </div>
-                <div>
-                  <FieldLabel required>Password (min 8 characters)</FieldLabel>
-                  <TextInput
-                    type="password"
-                    required
-                    minLength={8}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                  />
-                </div>
-                <div>
-                  <FieldLabel required>Confirm Password</FieldLabel>
-                  <TextInput
-                    type="password"
-                    required
-                    minLength={8}
-                    value={confirmPw}
-                    onChange={(e) => setConfirmPw(e.target.value)}
-                  />
-                </div>
-                <Button type="submit" disabled={busy} className="w-full" size="lg">
-                  {busy ? 'Creating CEO Account...' : 'Create CEO Account & Enter'}
-                </Button>
-              </form>
-            </>
           ) : (
             <>
               {/* Role Toggle */}
-              <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-[#EEF2FA] p-1 border border-[rgba(47,107,255,0.12)]">
+              <div className="grid grid-cols-3 gap-1 rounded-xl bg-[#EEF2FA] p-1 border border-[rgba(47,107,255,0.12)]">
                 <button
                   type="button"
                   onClick={() => handleModeSwitch('ceo')}
-                  className={`flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                  className={`flex items-center justify-center gap-1 py-2.5 px-2 rounded-lg text-[11px] sm:text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
                     mode === 'ceo'
                       ? 'bg-[#0B1530] text-white shadow-xs'
                       : 'text-[#475467] hover:text-[#0B1530]'
                   }`}
                 >
-                  <Shield className="w-3.5 h-3.5" />
-                  CEO / Management
+                  <Shield className="w-3.5 h-3.5 shrink-0" />
+                  CEO / Mgmt
                 </button>
                 <button
                   type="button"
                   onClick={() => handleModeSwitch('staff')}
-                  className={`flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                  className={`flex items-center justify-center gap-1 py-2.5 px-2 rounded-lg text-[11px] sm:text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
                     mode === 'staff'
                       ? 'bg-[#2F6BFF] text-white shadow-xs'
                       : 'text-[#475467] hover:text-[#0B1530]'
                   }`}
                 >
-                  <UserCheck className="w-3.5 h-3.5" />
+                  <UserCheck className="w-3.5 h-3.5 shrink-0" />
                   Staff Login
                 </button>
+                <button
+                  type="button"
+                  onClick={() => handleModeSwitch('invite')}
+                  className={`flex items-center justify-center gap-1 py-2.5 px-2 rounded-lg text-[11px] sm:text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                    mode === 'invite'
+                      ? 'bg-[#0B1530] text-white shadow-xs'
+                      : 'text-[#475467] hover:text-[#0B1530]'
+                  }`}
+                >
+                  <MailCheck className="w-3.5 h-3.5 shrink-0" />
+                  Activate
+                </button>
               </div>
+
+              {persistence?.mode === 'supabase_unavailable' && (
+                <div className="mt-4 rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-xs text-amber-950 flex items-start gap-2">
+                  <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
+                  <span>
+                    Database connection is temporarily unavailable. Emergency CEO sign-in remains available to check Settings &amp; Storage.
+                  </span>
+                </div>
+              )}
 
               {mode === 'ceo' && envPasscodeConfigured && (
                 <div className="mt-4 rounded-xl bg-[#EBF1FF] border border-[#C7D7FE] px-3.5 py-2.5 text-xs text-[#1E56E0] flex items-center gap-2">
                   <BadgeCheck className="w-4 h-4 shrink-0" />
                   <span>Protected executive access is enabled on this server.</span>
+                </div>
+              )}
+
+              {mode === 'invite' && !emailOtpReady && (
+                <div className="mt-4 rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-xs text-amber-950 flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
+                  <span>
+                    Invitation links are not configured on this server yet. Contact the CEO administrator.
+                  </span>
                 </div>
               )}
 
@@ -535,19 +503,18 @@ export function LoginPage() {
                         : 'Sign In to CEO Portal'}
                   </Button>
                 </form>
-              ) : (
+              ) : mode === 'staff' ? (
                 <form onSubmit={handleStaffLogin} className="mt-5 space-y-4">
                   <div>
-                    <FieldLabel required>Staff Code</FieldLabel>
+                    <FieldLabel required>Work Email or Staff Code</FieldLabel>
                     <TextInput
                       type="text"
                       required
                       disabled={isLocked || busy}
                       autoComplete="username"
-                      placeholder="e.g. PGE-STAFF-0001"
-                      value={staffCode}
-                      onChange={(e) => setStaffCode(e.target.value.toUpperCase())}
-                      className="font-mono uppercase"
+                      placeholder="name@pinnaclegardenestate.ng or PGE-STAFF-0001"
+                      value={staffIdentifier}
+                      onChange={(e) => setStaffIdentifier(e.target.value)}
                     />
                   </div>
                   <div>
@@ -558,7 +525,7 @@ export function LoginPage() {
                       <button
                         type="button"
                         onClick={() => {
-                          setForgotIdentifier(staffCode);
+                          setForgotIdentifier(staffIdentifier);
                           setForgotNote('');
                           setForgotResult('');
                           setForgotOpen(true);
@@ -598,6 +565,18 @@ export function LoginPage() {
                         : 'Sign In to Staff Portal'}
                   </Button>
                 </form>
+              ) : (
+                <div className="mt-5 rounded-2xl bg-[#EBF1FF] border border-[#C7D7FE] p-5 text-center space-y-2.5">
+                  <div className="mx-auto w-11 h-11 rounded-xl bg-white border border-[#C7D7FE] text-[#1E56E0] flex items-center justify-center">
+                    <MailCheck className="w-5 h-5" />
+                  </div>
+                  <p className="text-sm font-semibold text-[#0B1530]">
+                    Check your email for your invitation link.
+                  </p>
+                  <p className="text-xs text-[#475467] leading-relaxed">
+                    Open the single-use link sent by the CEO to choose your password and sign in. If the link has expired, ask the CEO to send a new invitation.
+                  </p>
+                </div>
               )}
 
               <p className="mt-5 pge-type-meta text-[#667085] text-center">
